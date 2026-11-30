@@ -27,6 +27,7 @@ export class NexkitPanelMessageHandler {
   ) {
     this._messageHandlers = new Map([
       ["webviewReady", this.handleWebviewReady.bind(this)],
+      ["getSkillsUsage", this.handleGetSkillsUsage.bind(this)],
       ["initWorkspace", this.handleInitWorkspace.bind(this)],
       ["dismissInitWorkspace", this.handleDismissInitWorkspace.bind(this)],
       ["getMarketplaces", this.handleGetMarketplaces.bind(this)],
@@ -91,6 +92,20 @@ export class NexkitPanelMessageHandler {
 
   private async handleWebviewReady(message: WebviewMessage): Promise<void> {
     await this.initialize();
+  }
+
+  private async handleGetSkillsUsage(message: WebviewMessage & { command: "getSkillsUsage" }): Promise<void> {
+    try {
+      const snapshot = await this._services.skillsUsage.query(message.query ?? {});
+      this.sendToWebview({ command: "skillsUsageUpdate", requestId: message.requestId, snapshot });
+    } catch {
+      this._services.logging.error("Skills usage import failed. Source paths and content are not logged.");
+      this.sendToWebview({
+        command: "skillsUsageError",
+        requestId: message.requestId,
+        error: "Unable to read local skills usage. Check source access and retry.",
+      });
+    }
   }
 
   private async handleInitWorkspace(message: WebviewMessage): Promise<void> {
@@ -220,7 +235,7 @@ export class NexkitPanelMessageHandler {
 
   private async handleCreateBranchFromWorkItem(message: WebviewMessage): Promise<void> {
     this.trackWebviewAction("createBranchFromWorkItem");
-    await vscode.commands.executeCommand(Commands.CREATE_BRANCH_FROM_WORK_ITEM);
+    await vscode.commands.executeCommand(Commands.CREATE_BRANCH_FROM_WORK_ITEM, { triggerSource: "panel" });
   }
 
   private async handleOpenDevOpsPipelines(message: WebviewMessage): Promise<void> {

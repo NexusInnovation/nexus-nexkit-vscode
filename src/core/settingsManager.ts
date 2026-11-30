@@ -134,6 +134,11 @@ export class SettingsManager {
       .get<string>(this.CONVERT_TO_MARKDOWN_PYTHON_PATH, "");
   }
 
+  static getSkillsUsageRoots(key: "copilotHomes" | "userDataRoots"): string[] {
+    const value = vscode.workspace.getConfiguration(this.NEXKIT_SECTION).get<unknown>(`skillsUsage.${key}`, []);
+    return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && !!entry.trim()) : [];
+  }
+
   // Extension Updates
   static isAutoCheckUpdatesEnabled(): boolean {
     return vscode.workspace.getConfiguration(this.NEXKIT_SECTION).get<boolean>(this.EXTENSION_AUTO_CHECK_UPDATES, true);

@@ -42,6 +42,60 @@ suite("Unit: NexkitPanelMessageHandler", () => {
     sandbox.restore();
   });
 
+  test("imports skills on demand and returns the request identity without telemetry", async () => {
+    const services = createServices();
+    const snapshot = { entries: [], statistics: [], total: 0, page: 1, pageSize: 25, scannedFiles: 0, issues: [] };
+    const query = sandbox.stub().resolves(snapshot);
+    services.skillsUsage = { query } as unknown as ServiceContainer["skillsUsage"];
+    const telemetry = sandbox.spy(services.telemetry, "trackEvent");
+    const posted: unknown[] = [];
+    const view = {
+      webview: {
+        postMessage: (message: unknown) => {
+          posted.push(message);
+          return Promise.resolve(true);
+        },
+      },
+    };
+    const handler = new NexkitPanelMessageHandler(() => view as unknown as vscode.WebviewView, services);
+    assert.ok(query.notCalled);
+    await handler.handleMessage({ command: "getSkillsUsage", requestId: "request", query: { page: 2, source: "cli" } });
+    assert.ok(query.calledOnceWithExactly({ page: 2, source: "cli" }));
+    assert.deepStrictEqual(posted, [{ command: "skillsUsageUpdate", requestId: "request", snapshot }]);
+    assert.ok(telemetry.notCalled);
+  });
+
+  test("skills import errors are sanitized in both UI and logging", async () => {
+    const services = createServices();
+    services.skillsUsage = {
+      query: sandbox.stub().rejects(new Error("PRIVATE PATH CONTENT")),
+    } as unknown as ServiceContainer["skillsUsage"];
+    const log = sandbox.stub();
+    services.logging = { error: log } as unknown as ServiceContainer["logging"];
+    const telemetry = sandbox.spy(services.telemetry, "trackError");
+    const posted: unknown[] = [];
+    const view = {
+      webview: {
+        postMessage: (message: unknown) => {
+          posted.push(message);
+          return Promise.resolve(true);
+        },
+      },
+    };
+    const handler = new NexkitPanelMessageHandler(() => view as unknown as vscode.WebviewView, services);
+    await handler.handleMessage({ command: "getSkillsUsage", requestId: "failed", query: {} });
+    assert.deepStrictEqual(posted, [
+      {
+        command: "skillsUsageError",
+        requestId: "failed",
+        error: "Unable to read local skills usage. Check source access and retry.",
+      },
+    ]);
+    assert.ok(log.calledOnce);
+    assert.ok(!JSON.stringify(log.args).includes("PRIVATE"));
+    assert.ok(telemetry.notCalled);
+  });
+
   test("opens the Convert to Markdown panel from the webview", async () => {
     const executeCommand = sandbox.stub(vscode.commands, "executeCommand").resolves();
     const handler = new NexkitPanelMessageHandler(() => undefined, createServices());
@@ -57,7 +111,7 @@ suite("Unit: NexkitPanelMessageHandler", () => {
 
     await handler.handleMessage({ command: "createBranchFromWorkItem" });
 
-    assert.ok(executeCommand.calledOnceWithExactly(Commands.CREATE_BRANCH_FROM_WORK_ITEM));
+    assert.ok(executeCommand.calledOnceWithExactly(Commands.CREATE_BRANCH_FROM_WORK_ITEM, { triggerSource: "panel" }));
   });
 
   suite("marketplaces", () => {

@@ -5,15 +5,17 @@
  */
 
 import { createContext, ComponentChildren } from "preact";
-import { useState, useEffect } from "preact/hooks";
+import { useState, useEffect, StateUpdater, Dispatch } from "preact/hooks";
 import { AppState, initialAppState } from "../types/appState";
 import { ExtensionMessage } from "../types";
 import { useVSCodeAPI } from "../hooks/useVSCodeAPI";
+import { applySkillsUsageMessage } from "../utils/skillsUsageState";
 
 /**
  * Context for global application state
  */
 export const AppStateContext = createContext<AppState | null>(null);
+export const AppStateDispatchContext = createContext<Dispatch<StateUpdater<AppState>> | null>(null);
 
 /**
  * Props for AppStateProvider
@@ -37,6 +39,10 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
      */
     const handleMessage = (message: ExtensionMessage) => {
       switch (message.command) {
+        case "skillsUsageUpdate":
+        case "skillsUsageError":
+          setState((prev) => applySkillsUsageMessage(prev, message));
+          break;
         case "workspaceStateUpdate":
           setState((prev) => ({
             ...prev,
@@ -113,6 +119,8 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
     const unsubscribeDevOpsConnections = messenger.onMessage("devOpsConnectionsUpdate", handleMessage);
     const unsubscribeDevOpsError = messenger.onMessage("devOpsConnectionError", handleMessage);
     const unsubscribeWorkflows = messenger.onMessage("workflowListUpdate", handleMessage);
+    const unsubscribeSkills = messenger.onMessage("skillsUsageUpdate", handleMessage);
+    const unsubscribeSkillsError = messenger.onMessage("skillsUsageError", handleMessage);
 
     // Request initial state from extension
     messenger.sendMessage({ command: "webviewReady" });
@@ -125,8 +133,14 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
       unsubscribeDevOpsConnections();
       unsubscribeDevOpsError();
       unsubscribeWorkflows();
+      unsubscribeSkills();
+      unsubscribeSkillsError();
     };
   }, [messenger]);
 
-  return <AppStateContext.Provider value={state}>{children}</AppStateContext.Provider>;
+  return (
+    <AppStateDispatchContext.Provider value={setState}>
+      <AppStateContext.Provider value={state}>{children}</AppStateContext.Provider>
+    </AppStateDispatchContext.Provider>
+  );
 }

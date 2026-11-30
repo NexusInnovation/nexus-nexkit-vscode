@@ -7,11 +7,19 @@ import { MarketplaceNode, MarketplaceSuggestion } from "../../../marketplace-man
 
 import { DevOpsConnection } from "../../../apm-devops/models/devOpsConnection";
 import { WorkflowInfo } from "../../../github-workflow-runner/githubWorkflowRunnerService";
+import { SkillUsageQuery, SkillUsageSnapshot } from "../../../skills-usage/models";
 
 /**
  * Complete application state
  */
 export interface AppState {
+  skillsUsage: {
+    query: SkillUsageQuery;
+    requestId?: string;
+    loading: boolean;
+    snapshot?: SkillUsageSnapshot;
+    error?: string;
+  };
   /**
    * Workspace state
    */
@@ -56,6 +64,7 @@ export interface AppState {
  * Initial state for the application
  */
 export const initialAppState: AppState = {
+  skillsUsage: { query: {}, loading: false },
   workspace: {
     hasWorkspace: false,
     isInitialized: false,

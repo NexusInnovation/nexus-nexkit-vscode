@@ -1,3 +1,111 @@
+## [4.5.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.5.0-beta.1...v4.5.0-beta.2) (2026-11-30)
+
+### Features
+
+* **skills-usage:** add local skills usage history documentation ([8cadce5](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8cadce59deea0e97e7c316095b3f88e44ca64752))
+
+## [4.5.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.4.0...v4.5.0-beta.1) (2026-11-26)
+
+### Features
+
+* **devops-pipelines:** add live build log following and status styling ([4780f88](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/4780f8832cc03987364456cc7e37a3ce1745c13c))
+
+## [4.4.0-beta.3](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.4.0-beta.2...v4.4.0-beta.3) (2026-11-26)
+
+### Features
+
+- **devops-pipelines:** add live build log following and status styling ([4780f88](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/4780f8832cc03987364456cc7e37a3ce1745c13c))
+
+## [4.4.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.4.0-beta.1...v4.4.0-beta.2) (2026-11-26)
+
+### Bug Fixes
+
+- remove unused Azure DevOps project argument ([6a27409](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/6a2740935bc8060c0809857bba9c56535277251f))
+
+## [4.4.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.3.0...v4.4.0-beta.1) (2026-11-26)
+
+### Features
+
+- **extension-updates:** prompt for sign-in only on manual update checks ([1c84dac](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/1c84dac3cb86481d6004bff57118b1ee7e538af8))
+- **mcp:** add Azure DevOps MCP server configuration ([fc293ef](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/fc293ef0656ea1ed2af6c5e0d6d3fcbe1e2042fe))
+
+### Bug Fixes
+
+- **apm-devops:** avoid window reload on project change ([8ae529e](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8ae529e86fa56c302374718197f4d9e732876374))
+
+## [4.3.0-beta.3](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.3.0-beta.2...v4.3.0-beta.3) (2026-11-26)
+
+### Features
+
+- **mcp:** add Azure DevOps MCP server configuration ([fc293ef](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/fc293ef0656ea1ed2af6c5e0d6d3fcbe1e2042fe))
+
+## [4.3.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.3.0-beta.1...v4.3.0-beta.2) (2026-11-26)
+
+### Features
+
+- **extension-updates:** prompt for sign-in only on manual update checks ([1c84dac](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/1c84dac3cb86481d6004bff57118b1ee7e538af8))
+
+### Bug Fixes
+
+- **apm-devops:** avoid window reload on project change ([8ae529e](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8ae529e86fa56c302374718197f4d9e732876374))
+
+## [4.3.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.2.0...v4.3.0-beta.1) (2026-11-26)
+
+### Features
+
+- **devops-branch-creation:** add create branch from work item command ([1ce1e75](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/1ce1e7525b891b7079838bbe95079e92bcb2327b))
+
+### Bug Fixes
+
+- **devops-branch-creation:** route branch creation to invoked repository and guard rejected tokens ([9538f82](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/9538f825906cdcc175f7145aba64c9c33caf590d))
+- **devops:** auto-activate sole connection and harden URL/repo matching ([169cfa7](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/169cfa75ec543bf0d9d6dea4cd483c29676fa28e))
+
+## [4.2.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.2.0-beta.1...v4.2.0-beta.2) (2026-11-26)
+
+### Features
+
+- **devops-branch-creation:** add create branch from work item command ([1ce1e75](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/1ce1e7525b891b7079838bbe95079e92bcb2327b))
+
+### Bug Fixes
+
+- **devops-branch-creation:** route branch creation to invoked repository and guard rejected tokens ([9538f82](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/9538f825906cdcc175f7145aba64c9c33caf590d))
+- **devops:** auto-activate sole connection and harden URL/repo matching ([169cfa7](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/169cfa75ec543bf0d9d6dea4cd483c29676fa28e))
+
+## [4.2.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.1.0...v4.2.0-beta.1) (2026-11-26)
+
+### Features
+
+- **auth:** reuse existing GitHub session and defer sign-in prompts ([c70ca5f](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/c70ca5f77321eff4ecc4f51e7d6a2d8c44693c9e))
+- **devops:** add build activity badge and build log enhancements ([0fcc9b7](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/0fcc9b7fb1162f4e66bd7f94b3fe3075afed03e7))
+
+### Bug Fixes
+
+- **devops-pipelines:** fail on page limit and stabilize project switching ([92baf87](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/92baf8738ac05549454f6d2bf428af31d59224eb))
+- **devops-pipelines:** follow continuation tokens and refine error detection ([07a1deb](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/07a1deb44805588643ef5abe51b9e13f011b036d))
+
+## [4.1.0](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.0.0...v4.1.0) (2026-11-26)
+
+### Features
+
+- **devops:** add Azure DevOps builds view and build log panel ([#335](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/335)) ([50a1848](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/50a1848cba5373898cd5b8105f699dcf4c80a792))
+- **devops:** add Azure DevOps builds view and build log panel ([#335](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/335)) ([09dbba1](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/09dbba1eeb55f88a38a11f8558496e278705ed77))
+- **devops:** Add Azure DevOps builds view and build log panel ([#337](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/337)) ([6daf51d](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/6daf51da7265fe642690eab4d542c9241d69a5ed)), closes [#335](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/335) [#336](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/336)
+
+### Bug Fixes
+
+- **ci:** use lockfile-installed semantic-release ([#336](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/336)) ([9cc30f2](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/9cc30f26b154ade5cb6e2ce31a5b5aa5cdb5dbb9))
+
+## [4.1.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.0.0...v4.1.0-beta.1) (2026-11-26)
+
+### Features
+
+- **devops:** add Azure DevOps builds view and build log panel ([#335](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/335)) ([50a1848](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/50a1848cba5373898cd5b8105f699dcf4c80a792))
+- **devops:** add Azure DevOps builds view and build log panel ([#335](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/335)) ([09dbba1](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/09dbba1eeb55f88a38a11f8558496e278705ed77))
+
+### Bug Fixes
+
+- **ci:** use lockfile-installed semantic-release ([#336](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/336)) ([9cc30f2](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/9cc30f26b154ade5cb6e2ce31a5b5aa5cdb5dbb9))
+
 ## [4.0.0](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v3.13.0...v4.0.0) (2026-11-02)
 
 ### ⚠ BREAKING CHANGES

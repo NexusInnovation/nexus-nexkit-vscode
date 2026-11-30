@@ -15,6 +15,7 @@ export class ExtensionGitHubReleaseService {
   private static readonly REPO_OWNER = "NexusInnovation";
   private static readonly REPO_NAME = "nexus-nexkit-vscode";
   private static readonly BASE_URL = "https://api.github.com";
+  private static _signInDeclined = false;
 
   /**
    * Get GitHub authentication session with required scopes
@@ -29,11 +30,7 @@ export class ExtensionGitHubReleaseService {
    * @param requireAuth If true, will prompt for authentication if not already authenticated
    */
   private async getAuthHeaders(requireAuth: boolean = true): Promise<Record<string, string>> {
-    return await GitHubAuthHelper.getAuthHeaders(
-      ["repo"],
-      "nexus-nexkit-vscode-Extension",
-      requireAuth
-    );
+    return await GitHubAuthHelper.getAuthHeaders(["repo"], "nexus-nexkit-vscode-Extension", requireAuth);
   }
 
   /**
@@ -45,6 +42,11 @@ export class ExtensionGitHubReleaseService {
     // Skip prompts in test mode
     if (vscode.env.appName.includes("Test") || process.env.VSCODE_TEST_MODE) {
       console.log(`⚠️ GitHub authentication required (${response.status}), but running in test mode - skipping prompt`);
+      return false;
+    }
+
+    // Do not ask again in this window once the user declined or dismissed the prompt
+    if (ExtensionGitHubReleaseService._signInDeclined) {
       return false;
     }
 
@@ -65,6 +67,7 @@ export class ExtensionGitHubReleaseService {
         const session = await this.getGitHubSession(true);
         return session !== undefined;
       }
+      ExtensionGitHubReleaseService._signInDeclined = true;
     }
     return false;
   }
@@ -72,7 +75,7 @@ export class ExtensionGitHubReleaseService {
   /**
    * Fetch the latest release information from GitHub
    */
-  async fetchLatestRelease(): Promise<GitHubReleaseInfo> {
+  async fetchLatestRelease(allowSignInPrompt: boolean = false): Promise<GitHubReleaseInfo> {
     const url = `${ExtensionGitHubReleaseService.BASE_URL}/repos/${ExtensionGitHubReleaseService.REPO_OWNER}/${ExtensionGitHubReleaseService.REPO_NAME}/releases/latest`;
 
     try {
@@ -81,7 +84,7 @@ export class ExtensionGitHubReleaseService {
       let response = await fetch(url, { headers });
 
       // If we get 404, 401, or 403, it might be a private repo - try to authenticate and retry
-      if (!response.ok && (response.status === 404 || response.status === 401 || response.status === 403)) {
+      if (allowSignInPrompt && !response.ok && (response.status === 404 || response.status === 401 || response.status === 403)) {
         const authenticated = await this.handleAuthError(response);
 
         if (authenticated) {

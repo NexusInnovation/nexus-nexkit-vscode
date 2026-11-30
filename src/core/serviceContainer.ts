@@ -35,16 +35,20 @@ import { DevOpsAuthProvider } from "../features/devops-pipelines/devOpsAuthProvi
 import { DevOpsBuildsClient } from "../features/devops-pipelines/devOpsBuildsClient";
 import { DevOpsPipelinesPanelService } from "../features/devops-pipelines/devOpsPipelinesPanelService";
 import { BuildLogViewService } from "../features/devops-pipelines/buildLogViewService";
+import { BuildActivityBadgeService } from "../features/devops-pipelines/buildActivityBadgeService";
 import { DevOpsProjectBrowserService } from "../features/apm-devops/devOpsProjectBrowserService";
 import { DevOpsProjectDiscoveryClient } from "../features/apm-devops/devOpsProjectDiscoveryClient";
 import { AiCreditUsageService } from "../features/ai-credit-usage/services/aiCreditUsageService";
 import { AiCreditStatusBarService } from "../features/ai-credit-usage/services/aiCreditStatusBarService";
+import { SkillsUsageService, defaultSkillsRoots } from "../features/skills-usage/skillsUsageService";
+import { SettingsManager } from "./settingsManager";
 
 /**
  * Service container for dependency injection
  * Holds all service instances used throughout the extension
  */
 export interface ServiceContainer {
+  skillsUsage: SkillsUsageService;
   logging: LoggingService;
   telemetry: TelemetryService;
   confirmation: ConfirmationService;
@@ -73,6 +77,7 @@ export interface ServiceContainer {
   devOpsBranchCreation: DevOpsBranchCreationService;
   devOpsPipelines: DevOpsPipelinesPanelService;
   devOpsBuildLog: BuildLogViewService;
+  devOpsBuildBadge: BuildActivityBadgeService;
   devOpsProjectBrowser: DevOpsProjectBrowserService;
   aiCreditUsage: AiCreditUsageService;
   aiCreditStatusBar: AiCreditStatusBarService;
@@ -84,6 +89,17 @@ export interface ServiceContainer {
 export async function initializeServices(context: vscode.ExtensionContext): Promise<ServiceContainer> {
   // Initialize logging service first
   const logging = LoggingService.getInstance();
+  const skillsUsage = new SkillsUsageService(() => {
+    const roots = defaultSkillsRoots(
+      context.globalStorageUri ? path.dirname(path.dirname(context.globalStorageUri.fsPath)) : undefined
+    );
+    return {
+      ...roots,
+      copilotHomes: [...roots.copilotHomes, ...SettingsManager.getSkillsUsageRoots("copilotHomes")],
+      userDataRoots: [...roots.userDataRoots, ...SettingsManager.getSkillsUsageRoots("userDataRoots")],
+      remote: !!vscode.env.remoteName,
+    };
+  }, logging);
   logging.info("Initializing Nexkit extension services...");
 
   // Initialize telemetry service
@@ -115,7 +131,7 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
     )
   );
   const commitMessage = new CommitMessageService();
-  const githubAuthPrompt = new GitHubAuthPromptService();
+  const githubAuthPrompt = new GitHubAuthPromptService(context.globalState);
   const hooksConfigDeployer = new HooksConfigDeployer();
   const startupVerification = new StartupVerificationService(gitExcludeConfigDeployer, hooksConfigDeployer, githubAuthPrompt);
   const githubWorkflowRunner = new GitHubWorkflowRunnerService(context.extensionUri);
@@ -142,6 +158,7 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
     telemetry,
     devOpsBuildLog
   );
+  const devOpsBuildBadge = new BuildActivityBadgeService(devOpsConfig, devOpsBuildsClient, logging);
   const devOpsProjectBrowser = new DevOpsProjectBrowserService(
     new DevOpsProjectDiscoveryClient(devOpsAuth, `nexus-nexkit-vscode/${context.extension?.packageJSON?.version ?? "unknown"}`)
   );
@@ -154,12 +171,14 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
   context.subscriptions.push(convertToMarkdown);
   context.subscriptions.push(devOpsPipelines);
   context.subscriptions.push(devOpsBuildLog);
+  context.subscriptions.push(devOpsBuildBadge);
   context.subscriptions.push(aiCreditUsage);
   context.subscriptions.push(aiCreditStatusBar);
 
   logging.info("All services initialized successfully");
 
   return {
+    skillsUsage,
     logging,
     telemetry,
     confirmation,
@@ -188,6 +207,7 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
     devOpsBranchCreation,
     devOpsPipelines,
     devOpsBuildLog,
+    devOpsBuildBadge,
     devOpsProjectBrowser,
     aiCreditUsage,
     aiCreditStatusBar,

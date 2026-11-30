@@ -32,6 +32,43 @@ Une extension VS Code complète qui optimise vos workflows de développement ave
 
 ## 🎯 Modes d'Utilisation
 
+### Historique local des skills
+
+L'onglet **Skills usage** fonctionne aussi sans workspace. Il importe, à l'ouverture de l'onglet et sur **Refresh**,
+les historiques locaux du même utilisateur OS, tous projets, fenêtres et profils confondus. Le journal est paginé
+(25 éléments), avec statistiques par skill et filtres de dates UTC, projet/dossier, PR, commit initial et interface.
+Les statistiques portent sur tous les résultats filtrés, pas uniquement la page affichée.
+
+- Sources : `$COPILOT_HOME/session-state` et `~/.copilot/session-state`, ainsi que les dossiers utilisateur
+  VS Code Stable/Insiders, profils et sessions de fenêtres vides. Les journaux VS Code JSONL sont rejoués comme des
+  mutations ; les instantanés JSON sont également acceptés.
+- Réglages : `nexkit.skillsUsage.copilotHomes` ajoute des répertoires contenant `session-state` ;
+  `nexkit.skillsUsage.userDataRoots` ajoute des répertoires contenant `User` (installation portable ou `--user-data-dir`).
+  Les racines standard et le profil actif restent inclus. Les hôtes d'extension distants ne sont pas pris en charge.
+  Pour un workspace multi-racines, seul le chemin structuré du fichier workspace est associé au projet ;
+  les dossiers qu'il contient ne sont pas déduits en lisant les fichiers du projet.
+- Lecture seule, à la demande : aucun hook, aucune collecte réseau, aucune base partagée, aucune écriture dans les
+  historiques. Les fichiers sont analysés localement en mémoire ; seuls les champs de métadonnées autorisés sont
+  conservés dans le résultat affiché. Ni conversation, ni arguments complets, ni résultats d'outils ne sont conservés
+  ou envoyés en télémétrie.
+- Comptage fondé sur `skill.invoked` et les outils `skill`, dédupliqués par identité native et sources canoniques.
+  La corrélation utilise les identifiants d'appel et les liens parent vers les événements de début/fin, pas
+  une proximité temporelle ou un simple nom identique ; les enregistrements sans lien prouvé restent distincts.
+  Les lectures ordinaires de `SKILL.md`, le texte slash et les pièces jointes génériques ne sont **pas** des preuves
+  d'invocation. Certaines sélections directes dans le picker VS Code n'émettent pas d'outil et restent non couvertes.
+- Explicite/implicite vient du déclencheur enregistré (`context-load` est implicite), sinon **unknown**.
+  La durée mesure uniquement l'intervalle de chargement de l'outil, pas l'exécution des instructions.
+  Une interface non prouvée reste inconnue : `producer: copilot-agent` ne prouve pas une exécution CLI.
+  Sans chronologie de client dans les événements, les métadonnées de session donnent seulement l'interface
+  déclarée / connue en dernier, pas une preuve indépendante de l'interface de chaque appel historique.
+  Le nom VS Code nécessite un lien structuré typé skill ; les noms non prouvés restent inconnus.
+- PR : association structurée uniquement. Commit : HEAD initial de session, **jamais** un commit supposément
+  produit par le skill. Les dates absentes ne sont pas inventées et sont exclues par un filtre de dates.
+- Couverture bornée : 2 000 fichiers, 10 000 entrées de découverte, 16 Mio par historique, 128 Mio par rafraîchissement,
+  plus 8 Mio de métadonnées (64 Kio par fichier). Les erreurs, formats incomplets et limites atteintes sont signalés
+  dans l'onglet. Le rejeu est limité à 100 000 enregistrements et les tableaux à 100 000 éléments.
+  Rafraîchir après une écriture en cours. Les historiques supprimés ou non journalisés sont indisponibles.
+
 Nexkit propose **deux modes** adaptés à différents profils d'utilisateurs :
 
 ### Mode Développeur (par défaut)
@@ -112,7 +149,7 @@ Accédez aux commandes via la palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) :
   - Affiche votre consommation mensuelle de crédits IA directement dans la barre d'état
   - Voir [Configuration du Suivi des Crédits IA](./docs/AI-CREDIT-MONITORING.md) pour le guide complet
 
-- **Nexkit: Open Azure DevOps Builds** - Ouvre dans l'éditeur la liste des builds (pipelines) de la connexion Azure DevOps active : statut, déclencheur (CI/PR), branche, étapes, avertissements, annulation d'un run en cours et lien vers Azure DevOps. L'authentification utilise la session Microsoft de VS Code (aucun jeton à saisir). Également accessible via le bouton « View Builds » de l'onglet Projet (premier onglet du panneau latéral, disponible en modes Développeur et APM). Chaque ligne affiche le déclencheur, l'avatar et le nom de la personne à l'origine du run (l'auteur du commit est utilisé quand Azure DevOps ne fournit qu'un compte de service comme « GitHub »), la branche ou la PR et le commit. Le détail d'un build affiche le graphe des stages en chaîne horizontale selon leurs dépendances (déduites du timing du run si le YAML n'est pas accessible, par exemple pour une PR) ; chaque stage se déplie en jobs et étapes. Un clic sur un job ou une étape affiche uniquement son log dans la vue dédiée « Nexkit Build Log » du panneau inférieur, en direct tant que l'étape s'exécute, puis bascule automatiquement sur l'étape suivante dès qu'elle se termine ; cliquer une autre étape remplace le contenu.
+- **Nexkit: Open Azure DevOps Builds** - Ouvre dans l'éditeur la liste des builds (pipelines) de la connexion Azure DevOps active : statut, déclencheur (CI/PR), branche, étapes, avertissements, annulation d'un run en cours et lien vers Azure DevOps. L'authentification utilise la session Microsoft de VS Code (aucun jeton à saisir). Également accessible via le bouton « View Builds » de l'onglet Projet (premier onglet du panneau latéral, disponible en modes Développeur et APM). Chaque ligne affiche le déclencheur, l'avatar et le nom de la personne à l'origine du run (l'auteur du commit est utilisé quand Azure DevOps ne fournit qu'un compte de service comme « GitHub »), la branche ou la PR et le commit. Le détail d'un build affiche le graphe des stages en chaîne horizontale selon leurs dépendances (déduites du timing du run si le YAML n'est pas accessible, par exemple pour une PR) ; chaque stage se déplie en jobs et étapes. Un clic sur un job ou une étape affiche uniquement son log dans la vue dédiée « Nexkit Build Log » du panneau inférieur, en direct tant que l'étape s'exécute, puis bascule automatiquement sur l'étape suivante dès qu'elle se termine ; cliquer une autre étape remplace le contenu. Les lignes d'erreur du log (`##[error]`, `fatal`, `failed`, `exit code` non nul, etc.) sont colorées en rouge. Dans le graphe, les liens redondants (A→C quand A→B→C existe) sont masqués ; survoler un stage met en évidence ses liens et ses dépendances déclarées (infobulle). L'onglet **Pipelines** liste les pipelines du projet avec leur dernier run et permet de démarrer un run sur la branche choisie (« Run pipeline »). Pendant qu'un build est en cours, un badge avec le nombre de builds en cours s'affiche sur l'icône Nexkit de la barre d'activités (interrogation toutes les 15 à 45 s, uniquement quand la fenêtre VS Code est active et qu'un projet Azure DevOps est connecté).
 
 - **Nexkit: Add Azure DevOps Connection** - Ajoute un projet Azure DevOps en le choisissant parmi les organisations et projets accessibles au compte Microsoft connecté (« Browse projects… »), ou en saisissant son URL (« Enter URL… »). Le bouton « Add Project » du panneau latéral propose aussi « Browse… » à côté du champ URL.
 

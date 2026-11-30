@@ -1134,3 +1134,22 @@ body {
   visibility: visible;
   color: var(--vscode-editorWarning-foreground);
 }
+/* Skills history uses native VS Code colors and stays usable in narrow sidebars. */
+.skills-usage { min-width: 0; }
+.skills-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.skills-filters label { display: flex; flex-direction: column; gap: 4px; }
+.skills-filters input, .skills-filters select {
+  min-width: 0; padding: 5px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+}
+.skills-usage button { padding: 5px 8px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: none; }
+.skills-usage button:disabled { opacity: 0.5; cursor: default; }
+.skills-usage :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.skills-coverage { margin: 12px 0; }
+.skills-coverage summary { cursor: pointer; }
+.skills-table-scroll { overflow-x: auto; }
+.skills-usage table { border-collapse: collapse; width: 100%; }
+.skills-usage th, .skills-usage td { padding: 6px; text-align: left; border-bottom: 1px solid var(--vscode-panel-border); }
+.skills-log { padding-left: 20px; }
+.skills-log li { padding: 8px 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--vscode-panel-border); }
+.skills-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
