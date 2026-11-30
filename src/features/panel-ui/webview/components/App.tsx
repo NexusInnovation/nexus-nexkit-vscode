@@ -11,11 +11,13 @@ import { ModeSelectionSection } from "./organisms/ModeSelectionSection";
 import { ToolsSection } from "./organisms/ToolsSection";
 import { TabBar, TabDefinition } from "./molecules/TabBar";
 import { InitializationBanner } from "./molecules/InitializationBanner";
+import { SkillsUsageSection } from "./organisms/SkillsUsageSection";
 
 const TAB_DEFINITIONS: Record<string, TabDefinition> = {
   marketplaces: { id: "marketplaces", icon: "extensions", label: "Marketplaces" },
   project: { id: "project", icon: "azure-devops", label: "Project" },
   tools: { id: "tools", icon: "tools", label: "Tools" },
+  skills: { id: "skills", icon: "book", label: "Skills usage" },
 };
 
 /**
@@ -27,11 +29,14 @@ export function App() {
 
   // Project is the default (first) tab in both Developers and APM modes; the user can reorder them
   const defaultTabIds = useMemo<string[]>(() => {
-    if (isDevelopersMode || isAPMMode) {
-      return ["project", "marketplaces", "tools"];
+    if (!workspace.isReady) {
+      return [];
     }
-    return [];
-  }, [isDevelopersMode, isAPMMode]);
+    if (workspace.hasWorkspace && (isDevelopersMode || isAPMMode)) {
+      return ["project", "marketplaces", "tools", "skills"];
+    }
+    return ["skills"];
+  }, [isDevelopersMode, isAPMMode, workspace.hasWorkspace, workspace.isReady]);
 
   const [tabOrder, setTabOrder] = useTabOrder(defaultTabIds);
   const tabs = useMemo<TabDefinition[]>(() => tabOrder.map((id) => TAB_DEFINITIONS[id]), [tabOrder]);
@@ -56,29 +61,21 @@ export function App() {
     return null;
   }
 
-  if (!workspace.hasWorkspace) {
-    return (
-      <div class="container">
-        <div class="info-message">
-          <p>Please open a workspace to use Nexkit features.</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Show mode selection when mode is None
-  if (isNoneMode) {
-    return <ModeSelectionSection />;
-  }
-
   return (
     <div class="container">
-      {isAPMMode && <ApmActionsSection isInitialized={workspace.isInitialized} />}
+      {workspace.hasWorkspace && isNoneMode && <ModeSelectionSection />}
+      {!workspace.hasWorkspace && <p>Open a workspace for project features. Skills usage is available globally.</p>}
+      {workspace.hasWorkspace && isAPMMode && <ApmActionsSection isInitialized={workspace.isInitialized} />}
 
       <TabBar tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} badges={badges} onReorder={setTabOrder} />
 
       <div class="tab-content">
-        {isDevelopersMode && <InitializationBanner />}
+        {workspace.hasWorkspace && isDevelopersMode && <InitializationBanner />}
+        {activeTab === "skills" && (
+          <div class="tab-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills">
+            <SkillsUsageSection />
+          </div>
+        )}
         {activeTab === "marketplaces" && (
           <div class="tab-panel" role="tabpanel" id="marketplaces-tabpanel">
             <MarketplaceSection />

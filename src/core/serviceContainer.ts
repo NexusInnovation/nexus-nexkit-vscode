@@ -39,12 +39,15 @@ import { DevOpsProjectBrowserService } from "../features/apm-devops/devOpsProjec
 import { DevOpsProjectDiscoveryClient } from "../features/apm-devops/devOpsProjectDiscoveryClient";
 import { AiCreditUsageService } from "../features/ai-credit-usage/services/aiCreditUsageService";
 import { AiCreditStatusBarService } from "../features/ai-credit-usage/services/aiCreditStatusBarService";
+import { SkillsUsageService, defaultSkillsRoots } from "../features/skills-usage/skillsUsageService";
+import { SettingsManager } from "./settingsManager";
 
 /**
  * Service container for dependency injection
  * Holds all service instances used throughout the extension
  */
 export interface ServiceContainer {
+  skillsUsage: SkillsUsageService;
   logging: LoggingService;
   telemetry: TelemetryService;
   confirmation: ConfirmationService;
@@ -84,6 +87,17 @@ export interface ServiceContainer {
 export async function initializeServices(context: vscode.ExtensionContext): Promise<ServiceContainer> {
   // Initialize logging service first
   const logging = LoggingService.getInstance();
+  const skillsUsage = new SkillsUsageService(() => {
+    const roots = defaultSkillsRoots(
+      context.globalStorageUri ? path.dirname(path.dirname(context.globalStorageUri.fsPath)) : undefined
+    );
+    return {
+      ...roots,
+      copilotHomes: [...roots.copilotHomes, ...SettingsManager.getSkillsUsageRoots("copilotHomes")],
+      userDataRoots: [...roots.userDataRoots, ...SettingsManager.getSkillsUsageRoots("userDataRoots")],
+      remote: !!vscode.env.remoteName,
+    };
+  }, logging);
   logging.info("Initializing Nexkit extension services...");
 
   // Initialize telemetry service
@@ -161,6 +175,7 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
   logging.info("All services initialized successfully");
 
   return {
+    skillsUsage,
     logging,
     telemetry,
     confirmation,
