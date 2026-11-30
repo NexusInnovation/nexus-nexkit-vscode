@@ -1,3 +1,9 @@
+## [4.5.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.5.0-beta.1...v4.5.0-beta.2) (2026-11-30)
+
+### Features
+
+* **skills-usage:** add local skills usage history documentation ([8cadce5](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8cadce59deea0e97e7c316095b3f88e44ca64752))
+
 ## [4.5.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.4.0...v4.5.0-beta.1) (2026-11-26)
 
 ### Features

@@ -2,7 +2,7 @@
   "name": "nexus-nexkit-vscode",
   "displayName": "Nexkit",
   "description": "VS Code extension for Nexkit",
-  "version": "4.5.0-beta.1",
+  "version": "4.5.0-beta.2",
   "publisher": "NexusInnovation",
   "private": true,
   "license": "MIT",
@@ -219,14 +219,18 @@
       "properties": {
         "nexkit.skillsUsage.copilotHomes": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "scope": "application",
           "description": "Additional local Copilot home directories containing session-state. Skills usage reads them only on demand; no data is uploaded."
         },
         "nexkit.skillsUsage.userDataRoots": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "scope": "application",
           "description": "Additional local VS Code user-data directories containing User (for portable or --user-data-dir installations). All profiles are included."
