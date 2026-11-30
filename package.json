@@ -217,6 +217,20 @@
     "configuration": {
       "title": "Nexkit",
       "properties": {
+        "nexkit.skillsUsage.copilotHomes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "description": "Additional local Copilot home directories containing session-state. Skills usage reads them only on demand; no data is uploaded."
+        },
+        "nexkit.skillsUsage.userDataRoots": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "description": "Additional local VS Code user-data directories containing User (for portable or --user-data-dir installations). All profiles are included."
+        },
         "nexkit.extension.autoCheckUpdates": {
           "type": "boolean",
           "default": true,
