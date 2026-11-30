@@ -25,6 +25,8 @@ export interface ParsedUsage {
   malformed: number;
 }
 
+type CorrelatableTool = { callId: string; entry: SkillUsage; eventId?: string; completionId?: string };
+
 function jsonLines(input: string): { values: Obj[]; malformed: number } {
   const values: Obj[] = [];
   let malformed = 0;
@@ -79,7 +81,22 @@ export function parseCopilotEvents(input: string, fallbackSessionId: string, met
     headCommit: text(context.headCommit),
     pullRequest: text(context.pullRequestUrl) ?? text(context.pullRequest),
   };
-  const tools = new Map<string, { entry: SkillUsage; eventId?: string; completionId?: string }>();
+  const tools = new Map<string, CorrelatableTool>();
+  const toolsByEventId = new Map<string, CorrelatableTool>();
+  const toolsByCompletionId = new Map<string, CorrelatableTool>();
+  const forgetTool = (tool: CorrelatableTool): void => {
+    if (tools.get(tool.callId) === tool) {
+      tools.delete(tool.callId);
+    }
+    if (tool.eventId && toolsByEventId.get(tool.eventId) === tool) {
+      toolsByEventId.delete(tool.eventId);
+    }
+    if (tool.completionId && toolsByCompletionId.get(tool.completionId) === tool) {
+      toolsByCompletionId.delete(tool.completionId);
+    }
+  };
+  const activeTool = (tool?: CorrelatableTool): CorrelatableTool | undefined =>
+    tool && tools.get(tool.callId) === tool ? tool : undefined;
   const native: { entry: SkillUsage; callId?: string; parentId?: string }[] = [];
   const seen = new Set<string>();
   for (const [index, e] of values.entries()) {
@@ -97,7 +114,12 @@ export function parseCopilotEvents(input: string, fallbackSessionId: string, met
     const callId = text(d.toolCallId);
     if (e.type === "tool.execution_start" && /^skill$/i.test(d.toolName ?? "") && callId) {
       const args = object(d.arguments);
-      tools.set(callId, {
+      const previous = tools.get(callId);
+      if (previous) {
+        forgetTool(previous);
+      }
+      const tool: CorrelatableTool = {
+        callId,
         eventId,
         entry: {
           ...base,
@@ -109,10 +131,17 @@ export function parseCopilotEvents(input: string, fallbackSessionId: string, met
           evidence: "skill tool",
           status: "unknown",
         },
-      });
+      };
+      tools.set(callId, tool);
+      if (eventId) {
+        toolsByEventId.set(eventId, tool);
+      }
     } else if (e.type === "tool.execution_complete" && callId && tools.has(callId)) {
       const tool = tools.get(callId)!;
       tool.completionId = eventId;
+      if (eventId) {
+        toolsByCompletionId.set(eventId, tool);
+      }
       tool.entry.durationMs = duration(tool.entry.timestamp, time(e.timestamp));
       tool.entry.status = d.success === true ? "succeeded" : d.success === false ? "failed" : "unknown";
     } else if (e.type === "skill.invoked") {
@@ -136,15 +165,19 @@ export function parseCopilotEvents(input: string, fallbackSessionId: string, met
   const entries: SkillUsage[] = [];
   for (const n of native) {
     // Native skill events can reference the completed tool event, after its end timestamp.
-    const match = [...tools].find(
-      ([id, t]) => id === n.callId || (n.parentId !== undefined && (t.eventId === n.parentId || t.completionId === n.parentId))
-    );
-    if (match) {
-      const [id, tool] = match;
+    const tool =
+      activeTool(n.callId ? tools.get(n.callId) : undefined) ??
+      activeTool(n.parentId ? toolsByEventId.get(n.parentId) : undefined) ??
+      activeTool(n.parentId ? toolsByCompletionId.get(n.parentId) : undefined);
+    if (tool) {
       n.entry.id = tool.entry.id;
+      if (n.entry.skill === "Unknown skill") {
+        n.entry.skill = tool.entry.skill;
+      }
+      n.entry.timestamp ??= tool.entry.timestamp;
       n.entry.durationMs = tool.entry.durationMs;
       n.entry.status = tool.entry.status;
-      tools.delete(id);
+      forgetTool(tool);
     }
     entries.push(n.entry);
   }

@@ -143,6 +143,67 @@ suite("Unit: skills usage metadata", () => {
     assert.strictEqual(entries.find((e) => e.evidence === "skill.invoked")?.status, "unknown");
   });
 
+  test("native events use correlated tool metadata when their name or timestamp is absent", () => {
+    const entries = parseCopilotEvents(
+      jsonl(
+        event("tool.execution_start", { toolCallId: "call", toolName: "skill", arguments: { skill: "testing" } }, 100, "start"),
+        event("tool.execution_complete", { toolCallId: "call", success: true }, 125, "complete"),
+        event("skill.invoked", { trigger: "user-invoked" }, undefined, "native", "complete")
+      ),
+      "s"
+    ).entries;
+
+    assert.strictEqual(entries.length, 1);
+    assert.deepStrictEqual(
+      {
+        skill: entries[0].skill,
+        timestamp: entries[0].timestamp,
+        durationMs: entries[0].durationMs,
+        status: entries[0].status,
+      },
+      { skill: "testing", timestamp: 100, durationMs: 25, status: "succeeded" }
+    );
+  });
+
+  test("a tool match is consumed once across native events", () => {
+    const entries = parseCopilotEvents(
+      jsonl(
+        event("tool.execution_start", { toolCallId: "call", toolName: "skill", arguments: { skill: "testing" } }, 100, "start"),
+        event("skill.invoked", { name: "testing" }, 110, "native-1", "start"),
+        event("skill.invoked", { name: "testing" }, 120, "native-2", "start")
+      ),
+      "s"
+    ).entries;
+
+    assert.strictEqual(entries.length, 2);
+    assert.strictEqual(entries[0].id, "skill-tool:s:call");
+    assert.strictEqual(entries[1].id, "copilot:s:native-2");
+  });
+
+  test("correlates large native journals through event indexes", () => {
+    const count = 10_000;
+    const starts = Array.from({ length: count }, (_, index) =>
+      event(
+        "tool.execution_start",
+        { toolCallId: `call-${index}`, toolName: "skill", arguments: { skill: `skill-${index}` } },
+        index,
+        `start-${index}`
+      )
+    );
+    const invocations = Array.from({ length: count }, (_, index) => {
+      const toolIndex = count - index - 1;
+      return event("skill.invoked", {}, undefined, `native-${index}`, `start-${toolIndex}`);
+    });
+
+    const entries = parseCopilotEvents(jsonl(...starts, ...invocations), "s").entries;
+
+    assert.strictEqual(entries.length, count);
+    assert.strictEqual(entries[0].skill, `skill-${count - 1}`);
+    assert.strictEqual(entries[0].timestamp, count - 1);
+    assert.strictEqual(entries[count - 1].skill, "skill-0");
+    assert.strictEqual(entries[count - 1].timestamp, 0);
+  });
+
   test("replays snapshots, append and nested set mutations without double counting", () => {
     const input = jsonl(
       { kind: 0, v: { sessionId: "s", requests: [] } },
