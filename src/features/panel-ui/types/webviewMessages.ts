@@ -2,6 +2,7 @@ import { OperationMode } from "../../../shared/constants/operationMode";
 import { MarketplaceNode, MarketplaceSuggestion } from "../../marketplace-management/models/marketplace";
 import { DevOpsConnection } from "../../apm-devops/models/devOpsConnection";
 import { WorkflowInfo } from "../../github-workflow-runner/githubWorkflowRunnerService";
+import { GitHooksWebviewMessage, GitHooksExtensionMessage, GitHooksStatusData } from "./gitHooksMessages";
 import { SkillUsageQuery, SkillUsageSnapshot } from "../../skills-usage/models";
 
 /**
@@ -33,7 +34,9 @@ export type WebviewMessage =
   | { command: "setActiveDevOpsConnection"; connectionId: string }
   // GitHub workflow runner messages
   | { command: "listWorkflows" }
-  | { command: "runWorkflow"; workflowFile: string; job?: string; event: string; dryRun: boolean; list: boolean };
+  | { command: "runWorkflow"; workflowFile: string; job?: string; event: string; dryRun: boolean; list: boolean }
+  // Git hooks messages
+  | GitHooksWebviewMessage;
 
 /**
  * Messages sent FROM the extension TO the webview
@@ -73,4 +76,6 @@ export type ExtensionMessage =
   | {
       command: "workflowListUpdate";
       workflows: WorkflowInfo[];
-    };
+    }
+  // Git hooks messages
+  | GitHooksExtensionMessage;
