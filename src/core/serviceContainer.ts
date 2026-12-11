@@ -40,6 +40,8 @@ import { DevOpsProjectDiscoveryClient } from "../features/apm-devops/devOpsProje
 import { AiCreditUsageService } from "../features/ai-credit-usage/services/aiCreditUsageService";
 import { AiCreditStatusBarService } from "../features/ai-credit-usage/services/aiCreditStatusBarService";
 import { SkillsUsageService, defaultSkillsRoots } from "../features/skills-usage/skillsUsageService";
+import { SkillsLiveService } from "../features/skills-usage/skillsLiveService";
+import { SkillsUsageRoots } from "../features/skills-usage/sessionFiles";
 import { SettingsManager } from "./settingsManager";
 
 /**
@@ -48,6 +50,7 @@ import { SettingsManager } from "./settingsManager";
  */
 export interface ServiceContainer {
   skillsUsage: SkillsUsageService;
+  skillsLive: SkillsLiveService;
   logging: LoggingService;
   telemetry: TelemetryService;
   confirmation: ConfirmationService;
@@ -87,7 +90,7 @@ export interface ServiceContainer {
 export async function initializeServices(context: vscode.ExtensionContext): Promise<ServiceContainer> {
   // Initialize logging service first
   const logging = LoggingService.getInstance();
-  const skillsUsage = new SkillsUsageService(() => {
+  const skillsRoots = (): SkillsUsageRoots => {
     const roots = defaultSkillsRoots(
       context.globalStorageUri ? path.dirname(path.dirname(context.globalStorageUri.fsPath)) : undefined
     );
@@ -97,7 +100,20 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
       userDataRoots: [...roots.userDataRoots, ...SettingsManager.getSkillsUsageRoots("userDataRoots")],
       remote: !!vscode.env.remoteName,
     };
-  }, logging);
+  };
+  const skillsUsage = new SkillsUsageService(skillsRoots, logging);
+  // Watchers exist only while the live view is open (see NexkitPanelViewProvider).
+  const skillsLive = new SkillsLiveService(skillsRoots, logging, (target) =>
+    vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(target.base), target.pattern))
+  );
+  context.subscriptions.push(
+    skillsLive,
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("nexkit.skillsUsage")) {
+        void skillsLive.refreshRoots();
+      }
+    })
+  );
   logging.info("Initializing Nexkit extension services...");
 
   // Initialize telemetry service
@@ -176,6 +192,7 @@ export async function initializeServices(context: vscode.ExtensionContext): Prom
 
   return {
     skillsUsage,
+    skillsLive,
     logging,
     telemetry,
     confirmation,

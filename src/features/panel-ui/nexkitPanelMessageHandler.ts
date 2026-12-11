@@ -28,6 +28,8 @@ export class NexkitPanelMessageHandler {
     this._messageHandlers = new Map([
       ["webviewReady", this.handleWebviewReady.bind(this)],
       ["getSkillsUsage", this.handleGetSkillsUsage.bind(this)],
+      ["skillsLiveStart", this.handleSkillsLiveStart.bind(this)],
+      ["skillsLiveStop", this.handleSkillsLiveStop.bind(this)],
       ["initWorkspace", this.handleInitWorkspace.bind(this)],
       ["dismissInitWorkspace", this.handleDismissInitWorkspace.bind(this)],
       ["getMarketplaces", this.handleGetMarketplaces.bind(this)],
@@ -53,6 +55,9 @@ export class NexkitPanelMessageHandler {
       ["listWorkflows", this.handleListWorkflows.bind(this)],
       ["runWorkflow", this.handleRunWorkflow.bind(this)],
     ]);
+
+    // Forward live skill loads to the webview (at most one message per second)
+    this._services.skillsLive.onDidUpdate((update) => this.sendToWebview({ command: "skillsLiveUpdate", ...update }));
 
     // Auto-refresh marketplaces when the setting changes (including manual settings.json edits)
     this._services.marketplace.onDidChange(() => void this.sendMarketplaces());
@@ -100,6 +105,23 @@ export class NexkitPanelMessageHandler {
         error: "Unable to read local skills usage. Check source access and retry.",
       });
     }
+  }
+
+  private async handleSkillsLiveStart(): Promise<void> {
+    try {
+      await this._services.skillsLive.start();
+    } catch {
+      this._services.logging.error("Live skills monitor failed to start. Source paths and content are not logged.");
+    }
+  }
+
+  private async handleSkillsLiveStop(): Promise<void> {
+    this._services.skillsLive.stop();
+  }
+
+  /** Releases live watchers when the panel is hidden or disposed (the webview is not retained when hidden). */
+  public stopLiveSkills(): void {
+    this._services.skillsLive.stop();
   }
 
   private async handleInitWorkspace(message: WebviewMessage): Promise<void> {

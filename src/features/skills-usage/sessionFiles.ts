@@ -29,10 +29,12 @@ export function defaultSkillsRoots(activeUserRoot?: string): SkillsUsageRoots {
 }
 
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
+export const METADATA_BYTES = 64 * 1024;
+export const REMOTE_HOST_ISSUE =
+  "Local-computer discovery is unavailable in a remote extension host. Open a local VS Code window.";
 const MAX_FILES = 2000;
 const MAX_DIRECTORY_ENTRIES = 10000;
 const MAX_ROOTS = 20;
-const METADATA_BYTES = 64 * 1024;
 
 export interface SessionCandidate {
   file: string;

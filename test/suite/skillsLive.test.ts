@@ -1,9 +1,14 @@
 import * as assert from "assert";
 import * as sinon from "sinon";
+import { promises as fs } from "fs";
+import * as path from "path";
+import { pathToFileURL } from "url";
 import { PassScheduler } from "../../src/features/skills-usage/passScheduler";
 import { ACTIVE_WINDOW_MS, LiveFeed } from "../../src/features/skills-usage/liveFeed";
 import { SkillUsage } from "../../src/features/skills-usage/models";
 import { ParsedUsage } from "../../src/features/skills-usage/parsers";
+import { WatchTarget } from "../../src/features/skills-usage/sessionFiles";
+import { FileWatcherLike, SkillsLiveService, SkillsLiveUpdate } from "../../src/features/skills-usage/skillsLiveService";
 
 suite("Unit: live skills pass scheduler", () => {
   let clock: sinon.SinonFakeTimers;
@@ -211,5 +216,327 @@ suite("Unit: live skills feed", () => {
     assert.strictEqual(session.title, title.slice(0, 80));
     assert.strictEqual(session.startedAt, 5);
     assert.ok(!JSON.stringify(feed.entries()).includes("SENTINEL"));
+  });
+});
+
+type Listener = (uri: { fsPath: string }) => void;
+class FakeWatcher implements FileWatcherLike {
+  public disposed = false;
+  private readonly _listeners = { create: new Set<Listener>(), change: new Set<Listener>(), delete: new Set<Listener>() };
+  constructor(public readonly target: WatchTarget) {}
+  public onDidCreate(listener: Listener): { dispose(): void } {
+    return this.add("create", listener);
+  }
+  public onDidChange(listener: Listener): { dispose(): void } {
+    return this.add("change", listener);
+  }
+  public onDidDelete(listener: Listener): { dispose(): void } {
+    return this.add("delete", listener);
+  }
+  public dispose(): void {
+    this.disposed = true;
+  }
+  public fire(kind: "create" | "change" | "delete", fsPath: string): void {
+    for (const listener of this._listeners[kind]) {
+      listener({ fsPath });
+    }
+  }
+  private add(kind: "create" | "change" | "delete", listener: Listener): { dispose(): void } {
+    this._listeners[kind].add(listener);
+    return { dispose: () => this._listeners[kind].delete(listener) };
+  }
+}
+
+suite("Unit: live skills service", () => {
+  const SENTINEL = "SENTINEL-PRIVATE-91c2";
+  const line = (...values: unknown[]): string => values.map((v) => JSON.stringify(v)).join("\n") + "\n";
+  const invoked = (id: string, name: string, timestamp = Date.now()): unknown => ({
+    type: "skill.invoked",
+    id,
+    timestamp: new Date(timestamp).toISOString(),
+    data: { name, trigger: "user-invoked", content: SENTINEL },
+  });
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  let root: string;
+  let watchers: FakeWatcher[];
+  let updates: SkillsLiveUpdate[];
+  let warnings: string[];
+  let service: SkillsLiveService;
+  const cliFile = (id: string): string => path.join(root, "copilot", "session-state", id, "events.jsonl");
+  const write = async (file: string, content: string): Promise<void> => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, content);
+  };
+  const create = (intervalMs = 200, remote = false): SkillsLiveService => {
+    service = new SkillsLiveService(
+      () => ({ copilotHomes: [path.join(root, "copilot")], userDataRoots: [path.join(root, "code")], remote }),
+      { warn: (message) => warnings.push(message) },
+      (target) => {
+        const watcher = new FakeWatcher(target);
+        watchers.push(watcher);
+        return watcher;
+      },
+      Date.now,
+      intervalMs
+    );
+    service.onDidUpdate((update) => updates.push(update));
+    return service;
+  };
+  const fire = (kind: "create" | "change" | "delete", file: string): void => {
+    for (const watcher of watchers.filter((w) => !w.disposed)) {
+      watcher.fire(kind, file);
+    }
+  };
+  const waitForUpdates = async (count: number, timeoutMs = 3000): Promise<void> => {
+    const deadline = Date.now() + timeoutMs;
+    while (updates.length < count && Date.now() < deadline) {
+      await sleep(20);
+    }
+    assert.ok(updates.length >= count, `expected ${count} updates, got ${updates.length}`);
+  };
+
+  setup(async () => {
+    root = await fs.mkdtemp(path.resolve(__dirname, "..", "..", "..", ".skills-live-test-"));
+    watchers = [];
+    updates = [];
+    warnings = [];
+  });
+  teardown(async () => {
+    service?.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  test("start reads only sessions written in the last 30 minutes and emits one reset update", async () => {
+    await write(cliFile("recent"), line(invoked("a", "fresh")));
+    await write(cliFile("old"), line(invoked("b", "stale")));
+    const old = new Date(Date.now() - ACTIVE_WINDOW_MS - 60000);
+    await fs.utimes(cliFile("old"), old, old);
+    create();
+    await service.start();
+    assert.strictEqual(updates.length, 1);
+    assert.strictEqual(updates[0].reset, true);
+    assert.deepStrictEqual(
+      updates[0].added.map((e) => e.skill),
+      ["fresh"]
+    );
+    assert.deepStrictEqual(
+      updates[0].sessions.map((s) => [s.id, s.source, s.active]),
+      [["recent", "cli", true]]
+    );
+    assert.strictEqual(watchers.length, 3);
+  });
+
+  test("watcher changes are batched into at most one update per second", async () => {
+    await write(cliFile("a"), line(invoked("a1", "alpha")));
+    await write(cliFile("b"), line(invoked("b1", "beta")));
+    create(500);
+    await service.start();
+    updates = [];
+    await fs.appendFile(cliFile("a"), line(invoked("a2", "alpha-2")));
+    for (let i = 0; i < 20; i++) {
+      fire("change", i % 2 ? cliFile("a") : cliFile("b"));
+      await sleep(10);
+    }
+    await sleep(1200);
+    assert.strictEqual(updates.length, 2);
+    assert.ok(updates.every((u) => !u.reset));
+    assert.ok(updates.flatMap((u) => u.added).some((e) => e.skill === "alpha-2"));
+    assert.strictEqual(updates.flatMap((u) => u.added).length, 1);
+  });
+
+  test("an unknown file reported by the watcher becomes a tracked session", async () => {
+    create();
+    await service.start();
+    await write(cliFile("new"), line(invoked("n1", "newcomer")));
+    fire("create", cliFile("new"));
+    await waitForUpdates(2);
+    assert.deepStrictEqual(
+      updates[1].added.map((e) => e.skill),
+      ["newcomer"]
+    );
+    assert.deepStrictEqual(
+      updates[1].sessions.map((s) => s.id),
+      ["new"]
+    );
+  });
+
+  test("a VS Code chat file reported by the watcher is parsed with its workspace folder", async () => {
+    const workspace = path.join(root, "code", "User", "workspaceStorage", "hash");
+    await write(path.join(workspace, "workspace.json"), JSON.stringify({ folder: pathToFileURL(path.join(root, "proj")).href }));
+    create();
+    await service.start();
+    const chat = path.join(workspace, "chatSessions", "c1.jsonl");
+    await write(
+      chat,
+      line({
+        kind: 0,
+        v: {
+          sessionId: "c1",
+          requests: [
+            {
+              requestId: "r1",
+              timestamp: Date.now(),
+              message: { text: "/testing", parts: [{ kind: "prompt", name: "testing" }] },
+              variableData: { variables: [{ kind: "promptFile", value: { scheme: "file", path: "/skills/testing/SKILL.md" } }] },
+              response: [],
+            },
+          ],
+        },
+      })
+    );
+    fire("change", chat);
+    await waitForUpdates(2);
+    assert.deepStrictEqual(
+      updates[1].added.map((e) => [e.skill, e.invocation]),
+      [["testing", "explicit"]]
+    );
+    assert.deepStrictEqual(
+      updates[1].sessions.map((s) => [s.source, s.folder]),
+      [["vscode", "proj"]]
+    );
+  });
+
+  test("a truncated last line is tolerated and completed on the next pass", async () => {
+    create();
+    await service.start();
+    const complete = JSON.stringify(invoked("t2", "second"));
+    await write(cliFile("t"), line(invoked("t1", "first")) + complete.slice(0, 20));
+    fire("change", cliFile("t"));
+    await waitForUpdates(2);
+    assert.deepStrictEqual(
+      updates[1].added.map((e) => e.skill),
+      ["first"]
+    );
+    await fs.writeFile(cliFile("t"), line(invoked("t1", "first")) + complete + "\n");
+    fire("change", cliFile("t"));
+    await waitForUpdates(3);
+    assert.deepStrictEqual(
+      updates[2].added.map((e) => e.skill),
+      ["second"]
+    );
+    assert.deepStrictEqual(updates[2].issues, []);
+  });
+
+  test("a file over 16 MiB is never read and reported once", async () => {
+    await write(cliFile("big"), "");
+    const handle = await fs.open(cliFile("big"), "r+");
+    await handle.truncate(16 * 1024 * 1024 + 1);
+    await handle.close();
+    create();
+    await service.start();
+    fire("change", cliFile("big"));
+    await waitForUpdates(2);
+    fire("change", cliFile("big"));
+    await waitForUpdates(3);
+    const issues = updates[2].issues;
+    assert.strictEqual(issues.filter((i) => i.includes("16 MiB")).length, 1);
+    assert.ok(!JSON.stringify(updates).includes(root));
+    assert.ok(!JSON.stringify(warnings).includes(root));
+  });
+
+  test("stop during a pass sends nothing afterwards and disposes every watcher", async () => {
+    await write(cliFile("s"), line(invoked("s1", "one")));
+    create();
+    await service.start();
+    await fs.appendFile(cliFile("s"), line(invoked("s2", "two")));
+    fire("change", cliFile("s"));
+    service.stop();
+    const count = updates.length;
+    await sleep(600);
+    assert.strictEqual(updates.length, count);
+    assert.ok(watchers.length > 0 && watchers.every((w) => w.disposed));
+  });
+
+  test("watchers exist only between start and stop", async () => {
+    create();
+    assert.strictEqual(watchers.length, 0);
+    await service.start();
+    assert.ok(watchers.length > 0);
+    service.stop();
+    assert.ok(watchers.every((w) => w.disposed));
+  });
+
+  test("a restart resends the whole known feed as a reset", async () => {
+    await write(cliFile("r"), line(invoked("r1", "kept")));
+    create();
+    await service.start();
+    service.stop();
+    updates = [];
+    await service.start();
+    assert.strictEqual(updates.length, 1);
+    assert.strictEqual(updates[0].reset, true);
+    assert.deepStrictEqual(
+      updates[0].added.map((e) => e.skill),
+      ["kept"]
+    );
+  });
+
+  test("remote hosts get an explicit limitation and no watcher", async () => {
+    create(200, true);
+    await service.start();
+    assert.strictEqual(watchers.length, 0);
+    assert.ok(updates[0].issues[0].includes("remote extension host"));
+  });
+
+  test("privacy: sentinel text never reaches entries or logs", async () => {
+    await write(
+      cliFile("p"),
+      line(
+        { type: "session.start", data: { sessionId: "p", context: { cwd: path.join(root, "proj") } } },
+        {
+          type: "tool.execution_start",
+          id: "e1",
+          timestamp: new Date().toISOString(),
+          data: { toolCallId: "c1", toolName: "skill", arguments: { skill: "secretive", prompt: SENTINEL } },
+        },
+        {
+          type: "tool.execution_complete",
+          id: "e2",
+          timestamp: new Date().toISOString(),
+          data: { toolCallId: "c1", success: false, error: SENTINEL, result: SENTINEL },
+        }
+      )
+    );
+    await write(path.join(path.dirname(cliFile("p")), "workspace.yaml"), `name: ${SENTINEL}\n`);
+    const chat = path.join(root, "code", "User", "globalStorage", "emptyWindowChatSessions", "v.jsonl");
+    await write(
+      chat,
+      line({
+        kind: 0,
+        v: {
+          sessionId: "v",
+          customTitle: SENTINEL,
+          requests: [
+            {
+              requestId: "r",
+              message: { text: SENTINEL, parts: [{ kind: "text", text: SENTINEL }] },
+              response: [
+                {
+                  kind: "toolInvocationSerialized",
+                  toolId: "copilot_readFile",
+                  toolCallId: "t",
+                  resultError: SENTINEL,
+                  resultDetails: { output: SENTINEL },
+                  invocationMessage: {
+                    value: SENTINEL,
+                    uris: { u: { scheme: "file", path: "/skills/quiet/SKILL.md", query: "vscodeLinkType=skill" } },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      })
+    );
+    create();
+    await service.start();
+    fire("change", cliFile("p"));
+    await waitForUpdates(2);
+    const entries = updates.flatMap((u) => [...u.added, ...u.updated]);
+    assert.deepStrictEqual(entries.map((e) => e.skill).sort(), ["quiet", "secretive"]);
+    assert.ok(!JSON.stringify(entries).includes(SENTINEL));
+    assert.ok(!JSON.stringify(updates.map((u) => u.issues)).includes(SENTINEL));
+    assert.ok(!JSON.stringify(warnings).includes(SENTINEL));
+    assert.ok(updates[0].sessions.some((s) => s.title === SENTINEL));
   });
 });

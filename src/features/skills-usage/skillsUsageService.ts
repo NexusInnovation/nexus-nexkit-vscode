@@ -4,6 +4,7 @@ import { SkillUsage, SkillUsageQuery, SkillUsageSnapshot } from "./models";
 import { querySkillUsage } from "./query";
 import {
   MAX_FILE_BYTES,
+  REMOTE_HOST_ISSUE,
   SkillsUsageRoots,
   createMetadataReader,
   discoverSessionFiles,
@@ -46,7 +47,7 @@ export class SkillsUsageService {
       return {
         entries: [],
         scannedFiles: 0,
-        issues: ["Local-computer discovery is unavailable in a remote extension host. Open a local VS Code window."],
+        issues: [REMOTE_HOST_ISSUE],
       };
     }
     const issues = new Set<string>();
