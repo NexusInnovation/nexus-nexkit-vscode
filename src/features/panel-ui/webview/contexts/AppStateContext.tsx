@@ -10,6 +10,7 @@ import { AppState, initialAppState } from "../types/appState";
 import { ExtensionMessage } from "../types";
 import { useVSCodeAPI } from "../hooks/useVSCodeAPI";
 import { applySkillsUsageMessage } from "../utils/skillsUsageState";
+import { applySkillsLiveMessage } from "../utils/skillsLiveState";
 
 /**
  * Context for global application state
@@ -42,6 +43,9 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
         case "skillsUsageUpdate":
         case "skillsUsageError":
           setState((prev) => applySkillsUsageMessage(prev, message));
+          break;
+        case "skillsLiveUpdate":
+          setState((prev) => applySkillsLiveMessage(prev, message));
           break;
         case "workspaceStateUpdate":
           setState((prev) => ({
@@ -121,6 +125,7 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
     const unsubscribeWorkflows = messenger.onMessage("workflowListUpdate", handleMessage);
     const unsubscribeSkills = messenger.onMessage("skillsUsageUpdate", handleMessage);
     const unsubscribeSkillsError = messenger.onMessage("skillsUsageError", handleMessage);
+    const unsubscribeSkillsLive = messenger.onMessage("skillsLiveUpdate", handleMessage);
 
     // Request initial state from extension
     messenger.sendMessage({ command: "webviewReady" });
@@ -135,6 +140,7 @@ export function AppStateProvider({ children }: AppStateProviderProps) {
       unsubscribeWorkflows();
       unsubscribeSkills();
       unsubscribeSkillsError();
+      unsubscribeSkillsLive();
     };
   }, [messenger]);
 

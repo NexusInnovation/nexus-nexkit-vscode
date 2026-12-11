@@ -5,6 +5,7 @@ import { pathToFileURL } from "url";
 import { parseCopilotEvents, parseVSCodeChat, replayChat } from "../../src/features/skills-usage/parsers";
 import { querySkillUsage } from "../../src/features/skills-usage/query";
 import { SkillsUsageService } from "../../src/features/skills-usage/skillsUsageService";
+import { candidateFromPath, discoverSessionFiles } from "../../src/features/skills-usage/sessionFiles";
 import { SkillUsage } from "../../src/features/skills-usage/models";
 import { initialAppState } from "../../src/features/panel-ui/webview/types/appState";
 import { applySkillsUsageMessage } from "../../src/features/panel-ui/webview/utils/skillsUsageState";
@@ -216,21 +217,34 @@ suite("Unit: skills usage metadata", () => {
     assert.strictEqual(result.entries[0].durationMs, 262);
     assert.strictEqual(result.entries[0].status, "succeeded");
     assert.strictEqual(result.entries[0].skill, "testing");
-    assert.strictEqual(result.entries[0].invocation, "unknown");
+    assert.strictEqual(result.entries[0].invocation, "implicit");
     const snapshot = { kind: 0, v: replayChat(input).state };
     assert.strictEqual(parseVSCodeChat(`${input}\n${jsonl(snapshot)}`, "fallback").entries.length, 1);
   });
 
-  test("normal reads, slash text and generic prompt attachments are not invocations", () => {
+  test("unmarked reads and non-skill prompt attachments are not invocations", () => {
     const result = parseVSCodeChat(
       jsonl({
         kind: 0,
         v: {
           requests: [
             {
-              message: { text: "/testing", parts: [{ kind: "prompt", name: "testing" }] },
-              variableData: { variables: [{ kind: "promptFile", name: "prompt:SKILL.md", value: "file:///testing/SKILL.md" }] },
-              response: [skillTool({ toolId: "copilot_readFile" })],
+              message: { text: "/review", parts: [{ kind: "prompt", name: "review" }] },
+              variableData: {
+                variables: [
+                  {
+                    kind: "promptFile",
+                    name: "prompt:review.prompt.md",
+                    value: { scheme: "file", path: "/prompts/review.prompt.md" },
+                  },
+                ],
+              },
+              response: [
+                skillTool({
+                  toolId: "copilot_readFile",
+                  invocationMessage: { uris: { a: { scheme: "file", path: "/skills/testing/SKILL.md" } } },
+                }),
+              ],
             },
           ],
         },
@@ -242,11 +256,25 @@ suite("Unit: skills usage metadata", () => {
 
   test("failed, denied and unfinished tools never become successful fallbacks", () => {
     const result = parseVSCodeChat(
-      chat([
-        skillTool({ toolCallId: "failed", resultError: "PRIVATE", invocationMessage: { value: "Loading skill: untrusted" } }),
-        skillTool({ toolCallId: "denied", isConfirmed: { type: 0 } }),
-        skillTool({ toolCallId: "unfinished", isComplete: false, completedAt: undefined }),
-      ]),
+      jsonl({
+        kind: 0,
+        v: {
+          sessionId: "chat",
+          requests: [
+            {
+              response: [
+                skillTool({
+                  toolCallId: "failed",
+                  resultError: "PRIVATE",
+                  invocationMessage: { value: "Loading skill: untrusted" },
+                }),
+              ],
+            },
+            { response: [skillTool({ toolCallId: "denied", isConfirmed: { type: 0 } })] },
+            { response: [skillTool({ toolCallId: "unfinished", isComplete: false, completedAt: undefined })] },
+          ],
+        },
+      }),
       "s"
     );
     assert.deepStrictEqual(
@@ -433,5 +461,250 @@ suite("Unit: skills usage read-only discovery", () => {
     const result = await service.query({});
     assert.strictEqual(result.scannedFiles, 0);
     assert.ok(result.issues[0].includes("remote extension host"));
+  });
+});
+
+suite("Unit: VS Code skill loads per request", () => {
+  const link = (name: string): object => ({
+    uris: {
+      [`file:///skills/${name}/SKILL.md?vscodeLinkType%3Dskill`]: {
+        scheme: "file",
+        path: `/skills/${name}/SKILL.md`,
+        query: "vscodeLinkType=skill",
+      },
+    },
+  });
+  const read = (name: string, callId: string, extra: object = {}): object =>
+    skillTool({ toolId: "copilot_readFile", toolCallId: callId, invocationMessage: link(name), ...extra });
+  const attachment = (name: string): object => ({
+    kind: "promptFile",
+    name: "prompt:SKILL.md",
+    automaticallyAdded: true,
+    value: { $mid: 1, scheme: "file", path: `/skills/${name}/SKILL.md` },
+  });
+  const request = (extra: object): object => ({
+    requestId: "r1",
+    timestamp: 50,
+    message: { text: "PRIVATE PROMPT", parts: [{ kind: "text", text: "PRIVATE PROMPT" }] },
+    variableData: { variables: [] },
+    response: [],
+    ...extra,
+  });
+  const slash = { message: { text: "/testing PRIVATE", parts: [{ kind: "prompt", name: "testing" }, { kind: "text" }] } };
+  const session = (requests: object[], extra: object = {}): string =>
+    jsonl({ kind: 0, v: { sessionId: "chat", requests, ...extra } });
+
+  test("typed /skill attachment is one explicit load", () => {
+    const { entries } = parseVSCodeChat(
+      session([request({ ...slash, variableData: { variables: [attachment("testing")] } })]),
+      "s"
+    );
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].id, "skill:chat:r1:testing");
+    assert.strictEqual(entries[0].skill, "testing");
+    assert.strictEqual(entries[0].invocation, "explicit");
+    assert.strictEqual(entries[0].evidence, "skill attachment");
+    assert.strictEqual(entries[0].timestamp, 50);
+    assert.strictEqual(entries[0].source, "vscode");
+  });
+
+  test("SKILL.md attachment without a slash prompt part is implicit", () => {
+    const { entries } = parseVSCodeChat(session([request({ variableData: { variables: [attachment("testing")] } })]), "s");
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].invocation, "implicit");
+    assert.strictEqual(entries[0].evidence, "skill attachment");
+  });
+
+  test("string attachment values are recognised", () => {
+    const { entries } = parseVSCodeChat(
+      session([
+        request({
+          ...slash,
+          variableData: {
+            variables: [{ kind: "promptFile", name: "prompt:SKILL.md", value: "file:///skills/testing/SKILL.md" }],
+          },
+        }),
+      ]),
+      "s"
+    );
+    assert.deepStrictEqual(
+      entries.map((e) => [e.skill, e.invocation]),
+      [["testing", "explicit"]]
+    );
+  });
+
+  test("skill-marked readFile is an implicit load", () => {
+    const { entries } = parseVSCodeChat(session([request({ response: [read("testing", "a")] })]), "s");
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].id, "skill:chat:r1:testing");
+    assert.strictEqual(entries[0].invocation, "implicit");
+    assert.strictEqual(entries[0].evidence, "skill read");
+    assert.strictEqual(entries[0].status, "succeeded");
+    assert.strictEqual(entries[0].durationMs, 262);
+    assert.strictEqual(entries[0].timestamp, 100);
+  });
+
+  test("skill tool with a skill link is implicit", () => {
+    const { entries } = parseVSCodeChat(session([request({ response: [skillTool()] })]), "s");
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].invocation, "implicit");
+    assert.strictEqual(entries[0].evidence, "skill tool");
+  });
+
+  test("attachment and read of the same skill in one request merge", () => {
+    const { entries } = parseVSCodeChat(
+      session([request({ ...slash, variableData: { variables: [attachment("testing")] }, response: [read("testing", "a")] })]),
+      "s"
+    );
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].invocation, "explicit");
+    assert.strictEqual(entries[0].evidence, "skill attachment");
+    assert.strictEqual(entries[0].timestamp, 50);
+    assert.strictEqual(entries[0].status, "succeeded");
+  });
+
+  test("several reads of one skill without attachment are one implicit load", () => {
+    const { entries } = parseVSCodeChat(
+      session([
+        request({
+          response: [
+            read("testing", "a", { startedAt: 100, completedAt: 150 }),
+            read("testing", "b", { startedAt: 200, completedAt: 250 }),
+            read("testing", "c", { startedAt: 300, completedAt: 400 }),
+          ],
+        }),
+      ]),
+      "s"
+    );
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].invocation, "implicit");
+    assert.strictEqual(entries[0].durationMs, 300);
+    assert.strictEqual(entries[0].timestamp, 100);
+  });
+
+  test("skill tool and read of the same skill merge", () => {
+    const { entries } = parseVSCodeChat(session([request({ response: [skillTool(), read("testing", "a")] })]), "s");
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].evidence, "skill tool");
+  });
+
+  test("a read of another skill in the same request stays distinct", () => {
+    const { entries } = parseVSCodeChat(session([request({ response: [read("testing", "a"), read("debugging", "b")] })]), "s");
+    assert.deepStrictEqual(entries.map((e) => e.id).sort(), ["skill:chat:r1:debugging", "skill:chat:r1:testing"]);
+  });
+
+  test("the same skill in two requests gives two loads", () => {
+    const { entries } = parseVSCodeChat(
+      session([request({ response: [read("testing", "a")] }), request({ requestId: "r2", response: [read("testing", "b")] })]),
+      "s"
+    );
+    assert.deepStrictEqual(
+      entries.map((e) => e.id),
+      ["skill:chat:r1:testing", "skill:chat:r2:testing"]
+    );
+  });
+
+  test("merged status: failed only when no trace succeeded", () => {
+    const status = (response: object[]): string => parseVSCodeChat(session([request({ response })]), "s").entries[0].status;
+    assert.strictEqual(status([read("testing", "a", { resultError: "PRIVATE" }), read("testing", "b")]), "succeeded");
+    assert.strictEqual(
+      status([read("testing", "a", { resultError: "PRIVATE" }), read("testing", "b", { isConfirmed: { type: 0 } })]),
+      "failed"
+    );
+    assert.strictEqual(status([read("testing", "a", { isComplete: false, completedAt: undefined })]), "unknown");
+  });
+
+  test("session metadata exposes title and start time but entries never carry the title", () => {
+    const title = "SENTINEL-TITLE-7f3a";
+    const parsed = parseVSCodeChat(
+      session([request({ response: [read("testing", "a")] })], { customTitle: title, creationDate: 5 }),
+      "fallback"
+    );
+    assert.deepStrictEqual(parsed.session, { id: "chat", title, startedAt: 5 });
+    assert.ok(!JSON.stringify(parsed.entries).includes(title));
+    assert.ok(!JSON.stringify(parsed.entries).includes("PRIVATE"));
+    const cli = parseCopilotEvents(
+      jsonl(
+        event("session.start", { sessionId: "s" }, 7),
+        event("skill.invoked", { name: "x", trigger: "user-invoked" }, 9, "n")
+      ),
+      "fallback",
+      { name: title }
+    );
+    assert.deepStrictEqual(cli.session, { id: "s", title, startedAt: 7 });
+    assert.ok(!JSON.stringify(cli.entries).includes(title));
+  });
+
+  test("replays splice mutations that carry a start index", () => {
+    const result = replayChat(
+      jsonl(
+        { kind: 0, v: { requests: [{ a: 1 }, { a: 2 }], pendingRequests: [{ p: 1 }] } },
+        { kind: 2, k: ["pendingRequests"], i: 0 },
+        { kind: 2, k: ["requests"], v: [{ a: 3 }], i: 1 }
+      )
+    );
+    assert.strictEqual(result.malformed, 0);
+    assert.deepStrictEqual(result.state.pendingRequests, []);
+    assert.deepStrictEqual(result.state.requests, [{ a: 1 }, { a: 3 }]);
+  });
+});
+
+suite("Unit: session file discovery for watchers", () => {
+  let root: string;
+  setup(async () => {
+    root = await fs.mkdtemp(path.resolve(__dirname, "..", "..", "..", ".skills-usage-test-"));
+  });
+  teardown(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const write = async (file: string, content: string): Promise<void> => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, content);
+  };
+
+  test("discoverSessionFiles returns watch targets for copilot homes, profiles and empty windows", async () => {
+    const data = path.join(root, "code");
+    await fs.mkdir(path.join(data, "User", "profiles", "profile-a"), { recursive: true });
+    const { watchTargets } = await discoverSessionFiles(
+      { copilotHomes: [path.join(root, "copilot")], userDataRoots: [data], activeUserRoot: path.join(data, "User") },
+      () => undefined
+    );
+    const profile = path.join(data, "User", "profiles", "profile-a");
+    assert.deepStrictEqual(
+      [...watchTargets].sort((a, b) => a.base.localeCompare(b.base)),
+      [
+        { base: path.join(root, "copilot", "session-state"), pattern: "*/events.jsonl" },
+        { base: path.join(data, "User", "globalStorage", "emptyWindowChatSessions"), pattern: "*.{jsonl,json}" },
+        { base: path.join(profile, "globalStorage", "emptyWindowChatSessions"), pattern: "*.{jsonl,json}" },
+        { base: path.join(profile, "workspaceStorage"), pattern: "*/chatSessions/*.{jsonl,json}" },
+        { base: path.join(data, "User", "workspaceStorage"), pattern: "*/chatSessions/*.{jsonl,json}" },
+      ].sort((a, b) => a.base.localeCompare(b.base))
+    );
+  });
+
+  test("candidateFromPath recognises CLI, workspace and empty-window files", async () => {
+    const data = path.join(root, "code");
+    const workspace = path.join(data, "User", "workspaceStorage", "hash");
+    await write(path.join(workspace, "workspace.json"), JSON.stringify({ folder: pathToFileURL(root).href }));
+    const roots = { copilotHomes: [path.join(root, "copilot")], userDataRoots: [data] };
+    const { watchTargets } = await discoverSessionFiles(roots, () => undefined);
+    const cliFile = path.join(root, "copilot", "session-state", "s", "events.jsonl");
+    assert.deepStrictEqual(await candidateFromPath(cliFile, watchTargets), {
+      file: cliFile,
+      kind: "copilot",
+      metadata: path.join(root, "copilot", "session-state", "s", "workspace.yaml"),
+    });
+    const chatFile = path.join(workspace, "chatSessions", "c.jsonl");
+    const chat = await candidateFromPath(chatFile, watchTargets);
+    assert.strictEqual(chat?.kind, "vscode");
+    assert.strictEqual(chat?.folder, root);
+    const empty = path.join(data, "User", "globalStorage", "emptyWindowChatSessions", "e.json");
+    assert.deepStrictEqual(await candidateFromPath(empty, watchTargets), { file: empty, kind: "vscode" });
+    assert.strictEqual(
+      await candidateFromPath(path.join(root, "copilot", "session-state", "s", "workspace.yaml"), watchTargets),
+      undefined
+    );
+    assert.strictEqual(await candidateFromPath(path.join(root, "elsewhere", "events.jsonl"), watchTargets), undefined);
+    assert.strictEqual(await candidateFromPath(path.join(workspace, "other", "c.jsonl"), watchTargets), undefined);
   });
 });

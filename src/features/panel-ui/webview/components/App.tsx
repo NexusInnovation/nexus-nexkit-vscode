@@ -11,7 +11,7 @@ import { ModeSelectionSection } from "./organisms/ModeSelectionSection";
 import { ToolsSection } from "./organisms/ToolsSection";
 import { TabBar, TabDefinition } from "./molecules/TabBar";
 import { InitializationBanner } from "./molecules/InitializationBanner";
-import { SkillsUsageSection } from "./organisms/SkillsUsageSection";
+import { SkillsTab } from "./organisms/SkillsTab";
 
 const TAB_DEFINITIONS: Record<string, TabDefinition> = {
   marketplaces: { id: "marketplaces", icon: "extensions", label: "Marketplaces" },
@@ -73,7 +73,7 @@ export function App() {
         {workspace.hasWorkspace && isDevelopersMode && <InitializationBanner />}
         {activeTab === "skills" && (
           <div class="tab-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills">
-            <SkillsUsageSection />
+            <SkillsTab />
           </div>
         )}
         {activeTab === "marketplaces" && (

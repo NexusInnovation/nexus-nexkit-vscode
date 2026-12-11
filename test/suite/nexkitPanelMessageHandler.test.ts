@@ -28,6 +28,11 @@ function createServices(): ServiceContainer {
       trackEvent: () => undefined,
       trackError: () => undefined,
     },
+    skillsLive: {
+      onDidUpdate: () => ({ dispose: () => undefined }),
+      start: async () => undefined,
+      stop: () => undefined,
+    },
   } as unknown as ServiceContainer;
 }
 
@@ -94,6 +99,38 @@ suite("Unit: NexkitPanelMessageHandler", () => {
     assert.ok(log.calledOnce);
     assert.ok(!JSON.stringify(log.args).includes("PRIVATE"));
     assert.ok(telemetry.notCalled);
+  });
+
+  test("live start/stop messages drive the live service and updates are forwarded", async () => {
+    const services = createServices();
+    let forward: ((update: unknown) => void) | undefined;
+    const start = sandbox.stub().resolves();
+    const stop = sandbox.stub();
+    services.skillsLive = {
+      onDidUpdate: (listener: (update: unknown) => void) => {
+        forward = listener;
+        return { dispose: () => undefined };
+      },
+      start,
+      stop,
+    } as unknown as ServiceContainer["skillsLive"];
+    const posted: unknown[] = [];
+    const view = {
+      webview: {
+        postMessage: (message: unknown) => {
+          posted.push(message);
+          return Promise.resolve(true);
+        },
+      },
+    };
+    const handler = new NexkitPanelMessageHandler(() => view as unknown as vscode.WebviewView, services);
+    await handler.handleMessage({ command: "skillsLiveStart" });
+    assert.ok(start.calledOnce);
+    const update = { reset: true, added: [], updated: [], sessions: [], issues: [] };
+    forward?.(update);
+    assert.deepStrictEqual(posted, [{ command: "skillsLiveUpdate", ...update }]);
+    await handler.handleMessage({ command: "skillsLiveStop" });
+    assert.ok(stop.calledOnce);
   });
 
   test("opens the Convert to Markdown panel from the webview", async () => {

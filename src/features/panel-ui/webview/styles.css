@@ -1055,3 +1055,25 @@ body {
 .skills-log { padding-left: 20px; }
 .skills-log li { padding: 8px 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--vscode-panel-border); }
 .skills-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
+.skills-view-switch { display: flex; gap: 4px; margin-bottom: 8px; }
+.skills-view-switch button {
+  padding: 5px 10px; cursor: pointer; border: none;
+  color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
+}
+.skills-view-switch button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.skills-view-switch :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.skills-live-note { opacity: 0.8; font-size: 0.9em; }
+.skills-live-filter { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.skills-live-filter select {
+  min-width: 0; padding: 5px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+}
+.skills-live-feed { list-style: none; padding: 0; margin: 8px 0; }
+.skills-live-feed li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 6px 0; overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+.skills-live-time { font-family: var(--vscode-editor-font-family); opacity: 0.8; }
+.skills-badge { padding: 0 6px; border-radius: 8px; font-size: 0.85em; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); }
+.skills-badge-explicit { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.skills-live-failed { color: var(--vscode-errorForeground); font-weight: 600; }

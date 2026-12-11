@@ -55,6 +55,14 @@ export class NexkitPanelViewProvider implements vscode.WebviewViewProvider {
     // Generate webview HTML
     this._view.webview.html = this.buildWebviewHtml(this._view.webview);
 
+    // The webview is destroyed when hidden: release live skill watchers; it sends skillsLiveStart again on remount.
+    webviewView.onDidChangeVisibility(() => {
+      if (!webviewView.visible) {
+        this._messageHandler?.stopLiveSkills();
+      }
+    });
+    webviewView.onDidDispose(() => this._messageHandler?.stopLiveSkills());
+
     // Set up message listener - delegate to message handler
     this._view.webview.onDidReceiveMessage(async (message) => {
       await this._messageHandler?.handleMessage(message);

@@ -3,12 +3,15 @@ import { MarketplaceNode, MarketplaceSuggestion } from "../../marketplace-manage
 import { DevOpsConnection } from "../../apm-devops/models/devOpsConnection";
 import { WorkflowInfo } from "../../github-workflow-runner/githubWorkflowRunnerService";
 import { SkillUsageQuery, SkillUsageSnapshot } from "../../skills-usage/models";
+import { SkillsLiveUpdate } from "../../skills-usage/skillsLiveService";
 
 /**
  * Messages sent FROM the webview TO the extension
  */
 export type WebviewMessage =
   | { command: "getSkillsUsage"; requestId: string; query: SkillUsageQuery }
+  | { command: "skillsLiveStart" }
+  | { command: "skillsLiveStop" }
   | { command: "webviewReady" }
   | { command: "initWorkspace" }
   | { command: "dismissInitWorkspace" }
@@ -41,6 +44,7 @@ export type WebviewMessage =
 export type ExtensionMessage =
   | { command: "skillsUsageUpdate"; requestId: string; snapshot: SkillUsageSnapshot }
   | { command: "skillsUsageError"; requestId: string; error: string }
+  | ({ command: "skillsLiveUpdate" } & SkillsLiveUpdate)
   | {
       command: "workspaceStateUpdate";
       hasWorkspace: boolean;

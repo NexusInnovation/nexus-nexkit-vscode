@@ -7,7 +7,8 @@ import { MarketplaceNode, MarketplaceSuggestion } from "../../../marketplace-man
 
 import { DevOpsConnection } from "../../../apm-devops/models/devOpsConnection";
 import { WorkflowInfo } from "../../../github-workflow-runner/githubWorkflowRunnerService";
-import { SkillUsageQuery, SkillUsageSnapshot } from "../../../skills-usage/models";
+import { SkillUsage, SkillUsageQuery, SkillUsageSnapshot } from "../../../skills-usage/models";
+import { LiveSession } from "../../../skills-usage/liveFeed";
 
 /**
  * Complete application state
@@ -19,6 +20,12 @@ export interface AppState {
     loading: boolean;
     snapshot?: SkillUsageSnapshot;
     error?: string;
+  };
+  /** Live feed of skill loads in active sessions, newest first, capped in memory. */
+  skillsLive: {
+    entries: SkillUsage[];
+    sessions: LiveSession[];
+    issues: string[];
   };
   /**
    * Workspace state
@@ -65,6 +72,7 @@ export interface AppState {
  */
 export const initialAppState: AppState = {
   skillsUsage: { query: {}, loading: false },
+  skillsLive: { entries: [], sessions: [], issues: [] },
   workspace: {
     hasWorkspace: false,
     isInitialized: false,
