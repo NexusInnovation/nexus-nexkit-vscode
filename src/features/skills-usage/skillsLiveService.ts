@@ -58,6 +58,7 @@ export class SkillsLiveService {
   private _disposables: Disposable[] = [];
   private _targets: WatchTarget[] = [];
   private _scheduler?: PassScheduler;
+  private _expiryTimer?: NodeJS.Timeout;
   private _started = false;
   private _ready = false;
   private _generation = 0;
@@ -88,6 +89,7 @@ export class SkillsLiveService {
     const roots = this._roots();
     if (roots.remote) {
       this._issues.add(REMOTE_HOST_ISSUE);
+      this._feed.reconcileFiles([]);
       this._ready = true;
       this.emit(true, { added: this._feed.entries(), updated: [] });
       return;
@@ -97,6 +99,7 @@ export class SkillsLiveService {
       return;
     }
     this._targets = watchTargets;
+    this._feed.reconcileFiles(candidates.map((candidate) => candidate.file));
     this._scheduler = new PassScheduler(() => this.pass(generation), this._intervalMs);
     this._disposables.push(this._scheduler);
     for (const target of watchTargets) {
@@ -119,7 +122,7 @@ export class SkillsLiveService {
       }
       try {
         if ((await fs.stat(candidate.file)).mtimeMs >= since) {
-          await this.read(candidate);
+          await this.read(candidate, generation);
         }
       } catch {
         // Missing or unreadable files are not active sessions.
@@ -145,6 +148,8 @@ export class SkillsLiveService {
     }
     this._disposables = [];
     this._scheduler = undefined;
+    this.clearExpiryTimer();
+    this._candidates.clear();
     this._dirty.clear();
   }
 
@@ -184,12 +189,12 @@ export class SkillsLiveService {
       let candidate = this._candidates.get(key);
       if (!candidate) {
         candidate = await candidateFromPath(file, this._targets);
-        if (!candidate) {
+        if (generation !== this._generation || !candidate) {
           continue;
         }
         this._candidates.set(key, candidate);
       }
-      const changes = await this.read(candidate);
+      const changes = await this.read(candidate, generation);
       delta.added.push(...changes.added);
       delta.updated.push(...changes.updated);
     }
@@ -198,8 +203,11 @@ export class SkillsLiveService {
     }
   }
 
-  private async read(candidate: SessionCandidate): Promise<LiveDelta> {
+  private async read(candidate: SessionCandidate, generation: number): Promise<LiveDelta> {
     const none: LiveDelta = { added: [], updated: [] };
+    if (generation !== this._generation) {
+      return none;
+    }
     let mtimeMs: number;
     try {
       const stat = await fs.stat(candidate.file);
@@ -209,7 +217,7 @@ export class SkillsLiveService {
       }
       mtimeMs = stat.mtimeMs;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      if (generation === this._generation && (error as NodeJS.ErrnoException).code === "ENOENT") {
         this._feed.removeFile(candidate.file);
       } else {
         this.issue(READ_ISSUE);
@@ -230,10 +238,13 @@ export class SkillsLiveService {
           metadata = undefined;
         }
       }
+      if (generation !== this._generation) {
+        return none;
+      }
       const parsed = parseSessionFile(candidate, input, metadata);
       const cwd = object(metadata).cwd;
       return this._feed.applyFile(candidate.file, parsed, {
-        source: candidate.kind === "copilot" ? "cli" : "vscode",
+        source: candidate.kind === "vscode" ? "vscode" : "unknown",
         folder:
           candidate.folder ??
           candidate.project ??
@@ -254,6 +265,33 @@ export class SkillsLiveService {
     }
   }
 
+  private clearExpiryTimer(): void {
+    if (this._expiryTimer) {
+      clearTimeout(this._expiryTimer);
+      this._expiryTimer = undefined;
+    }
+  }
+
+  private scheduleExpiry(sessions: LiveSession[]): void {
+    this.clearExpiryTimer();
+    if (!this._started) {
+      return;
+    }
+    const now = this._now();
+    const activeSessions = sessions.filter((session) => session.active);
+    if (!activeSessions.length) {
+      return;
+    }
+    const nextExpiry = Math.min(...activeSessions.map((session) => session.lastActivity + ACTIVE_WINDOW_MS));
+    const wait = Math.max(1, nextExpiry - now + 1);
+    const generation = this._generation;
+    this._expiryTimer = setTimeout(() => {
+      if (this._started && generation === this._generation) {
+        this.emit(false, { added: [], updated: [] });
+      }
+    }, wait);
+  }
+
   private emit(reset: boolean, delta: LiveDelta): void {
     const update: SkillsLiveUpdate = {
       reset,
@@ -269,5 +307,6 @@ export class SkillsLiveService {
         // A failing listener must not stop the others.
       }
     }
+    this.scheduleExpiry(update.sessions);
   }
 }

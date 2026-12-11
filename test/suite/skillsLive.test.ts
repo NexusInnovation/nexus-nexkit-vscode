@@ -78,7 +78,7 @@ suite("Unit: live skills pass scheduler", () => {
     await clock.tickAsync(400);
     scheduler.request();
     await clock.tickAsync(6000);
-    assert.deepStrictEqual(starts, [0, 2500]);
+    assert.deepStrictEqual(starts, [0, 3500]);
     assert.strictEqual(maxRunning, 1);
     scheduler.dispose();
   });
@@ -185,6 +185,38 @@ suite("Unit: live skills feed", () => {
     assert.strictEqual(feed.entries().length, 1);
   });
 
+  test("duplicate copies never downgrade proven metadata to unknown", () => {
+    const feed = new LiveFeed();
+    feed.applyFile("a.jsonl", parsed([usage("x", { status: "succeeded" })]), info(3000));
+    const unchanged = feed.applyFile("b.jsonl", parsed([usage("x", { status: "unknown" })]), info(4000));
+    assert.deepStrictEqual(unchanged, { added: [], updated: [] });
+    assert.strictEqual(feed.entries()[0].status, "succeeded");
+  });
+
+  test("reconciliation removes files outside the current discovery while retaining entries", () => {
+    const feed = new LiveFeed();
+    feed.applyFile("keep.jsonl", parsed([usage("keep")]), info(3000));
+    feed.applyFile("remove.jsonl", parsed([usage("removed", { sessionId: "s2" })], { id: "s2" }), info(3000));
+    feed.reconcileFiles(["keep.jsonl"]);
+    assert.strictEqual(feed.isTracked("keep.jsonl"), true);
+    assert.strictEqual(feed.isTracked("remove.jsonl"), false);
+    assert.deepStrictEqual(
+      feed.entries().map((entry) => entry.id),
+      ["keep", "removed"]
+    );
+  });
+
+  test("mixed proven session sources resolve to unknown", () => {
+    const feed = new LiveFeed();
+    feed.applyFile("cli.jsonl", parsed([usage("x", { source: "cli" })]), { source: "unknown", folder: "project", mtimeMs: 3000 });
+    feed.applyFile("vscode.jsonl", parsed([usage("x", { source: "vscode" })], { id: "s1" }), {
+      source: "unknown",
+      folder: "project",
+      mtimeMs: 3000,
+    });
+    assert.strictEqual(feed.sessions(3000)[0].source, "unknown");
+  });
+
   test("sessions are active up to 30 minutes after their last write", () => {
     const feed = new LiveFeed();
     const now = 10 * ACTIVE_WINDOW_MS;
@@ -274,7 +306,7 @@ suite("Unit: live skills service", () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content);
   };
-  const create = (intervalMs = 200, remote = false, activeUserRoot?: string): SkillsLiveService => {
+  const create = (intervalMs = 200, remote = false, activeUserRoot?: string, now: () => number = Date.now): SkillsLiveService => {
     service = new SkillsLiveService(
       () => ({ copilotHomes: [path.join(root, "copilot")], userDataRoots: [path.join(root, "code")], remote, activeUserRoot }),
       { warn: (message) => warnings.push(message) },
@@ -283,7 +315,7 @@ suite("Unit: live skills service", () => {
         watchers.push(watcher);
         return watcher;
       },
-      Date.now,
+      now,
       intervalMs
     );
     service.onDidUpdate((update) => updates.push(update));
@@ -328,7 +360,7 @@ suite("Unit: live skills service", () => {
     );
     assert.deepStrictEqual(
       updates[0].sessions.map((s) => [s.id, s.source, s.active]),
-      [["recent", "cli", true]]
+      [["recent", "unknown", true]]
     );
     assert.strictEqual(watchers.length, 3);
   });

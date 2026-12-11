@@ -48,7 +48,7 @@ export function SkillsLiveSection() {
         <ol class="skills-live-feed" aria-live="polite">
           {visible.map((entry) => {
             const session = sessionsById.get(entry.sessionId);
-            const source = session?.source ?? entry.source;
+            const source = entry.source;
             return (
               <li key={entry.id}>
                 <span class="skills-live-time">{time(entry.timestamp)}</span>

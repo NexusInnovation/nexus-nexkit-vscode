@@ -7,7 +7,7 @@ export class PassScheduler {
   private _running = false;
   private _pending = false;
   private _disposed = false;
-  private _lastStart?: number;
+  private _lastFinish?: number;
 
   constructor(
     private readonly _run: () => Promise<void>,
@@ -33,7 +33,7 @@ export class PassScheduler {
     if (!this._pending || this._running || this._timer || this._disposed) {
       return;
     }
-    const wait = this._lastStart === undefined ? 0 : this._lastStart + this._intervalMs - Date.now();
+    const wait = this._lastFinish === undefined ? 0 : this._lastFinish + this._intervalMs - Date.now();
     if (wait <= 0) {
       void this.runPass();
       return;
@@ -47,12 +47,12 @@ export class PassScheduler {
   private async runPass(): Promise<void> {
     this._pending = false;
     this._running = true;
-    this._lastStart = Date.now();
     try {
       await this._run();
     } catch {
       // A failed pass must not stop later passes; the pass reports its own errors.
     } finally {
+      this._lastFinish = Date.now();
       this._running = false;
       this.schedule();
     }
