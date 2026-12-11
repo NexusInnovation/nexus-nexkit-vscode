@@ -8,6 +8,13 @@ import { ACTIVE_WINDOW_MS, LiveFeed } from "../../src/features/skills-usage/live
 import { SkillUsage } from "../../src/features/skills-usage/models";
 import { ParsedUsage } from "../../src/features/skills-usage/parsers";
 import { WatchTarget } from "../../src/features/skills-usage/sessionFiles";
+import { initialAppState } from "../../src/features/panel-ui/webview/types/appState";
+import {
+  LIVE_FEED_LIMIT,
+  applySkillsLiveMessage,
+  filterLiveEntries,
+  sessionLabel,
+} from "../../src/features/panel-ui/webview/utils/skillsLiveState";
 import { FileWatcherLike, SkillsLiveService, SkillsLiveUpdate } from "../../src/features/skills-usage/skillsLiveService";
 
 suite("Unit: live skills pass scheduler", () => {
@@ -538,5 +545,92 @@ suite("Unit: live skills service", () => {
     assert.ok(!JSON.stringify(updates.map((u) => u.issues)).includes(SENTINEL));
     assert.ok(!JSON.stringify(warnings).includes(SENTINEL));
     assert.ok(updates[0].sessions.some((s) => s.title === SENTINEL));
+  });
+});
+
+suite("Unit: live skills webview state", () => {
+  const entry = (id: string, timestamp?: number, extra: Partial<SkillUsage> = {}): SkillUsage => ({
+    id,
+    sessionId: "s1",
+    skill: id,
+    source: "cli",
+    evidence: "skill.invoked",
+    invocation: "explicit",
+    status: "unknown",
+    timestamp,
+    ...extra,
+  });
+  const message = (extra: Partial<SkillsLiveUpdate>): { command: "skillsLiveUpdate" } & SkillsLiveUpdate => ({
+    command: "skillsLiveUpdate",
+    reset: false,
+    added: [],
+    updated: [],
+    sessions: [],
+    issues: [],
+    ...extra,
+  });
+  const session = (id: string, active: boolean, extra: object = {}): SkillsLiveUpdate["sessions"][number] => ({
+    id,
+    source: "cli",
+    lastActivity: 0,
+    active,
+    ...extra,
+  });
+
+  test("reset replaces the feed, newest first", () => {
+    const before = applySkillsLiveMessage(initialAppState, message({ reset: true, added: [entry("old", 1)] }));
+    const state = applySkillsLiveMessage(
+      before,
+      message({ reset: true, added: [entry("a", 10), entry("b", 30), entry("c", undefined), entry("d", 20)], issues: ["x"] })
+    );
+    assert.deepStrictEqual(
+      state.skillsLive.entries.map((e) => e.id),
+      ["b", "d", "a", "c"]
+    );
+    assert.deepStrictEqual(state.skillsLive.issues, ["x"]);
+  });
+
+  test("updates replace entries by id and additions are prepended without duplicates", () => {
+    let state = applySkillsLiveMessage(initialAppState, message({ reset: true, added: [entry("a", 10)] }));
+    state = applySkillsLiveMessage(
+      state,
+      message({ added: [entry("b", 20), entry("a", 10)], updated: [entry("a", 10, { status: "failed" })] })
+    );
+    assert.deepStrictEqual(
+      state.skillsLive.entries.map((e) => [e.id, e.status]),
+      [
+        ["b", "unknown"],
+        ["a", "failed"],
+      ]
+    );
+  });
+
+  test("the feed is capped at 500 entries, dropping the oldest", () => {
+    const many = Array.from({ length: LIVE_FEED_LIMIT + 10 }, (_, i) => entry(`e${i}`, i));
+    const state = applySkillsLiveMessage(initialAppState, message({ reset: true, added: many }));
+    assert.strictEqual(LIVE_FEED_LIMIT, 500);
+    assert.strictEqual(state.skillsLive.entries.length, 500);
+    assert.strictEqual(state.skillsLive.entries[0].id, `e${LIVE_FEED_LIMIT + 9}`);
+    assert.ok(!state.skillsLive.entries.some((e) => e.id === "e9"));
+  });
+
+  test("filtering by empty session shows only active sessions; a specific session shows all its entries", () => {
+    const entries = [entry("a", 2, { sessionId: "live" }), entry("b", 1, { sessionId: "idle" })];
+    const sessions = [session("live", true), session("idle", false)];
+    assert.deepStrictEqual(
+      filterLiveEntries(entries, sessions, "").map((e) => e.id),
+      ["a"]
+    );
+    assert.deepStrictEqual(
+      filterLiveEntries(entries, sessions, "idle").map((e) => e.id),
+      ["b"]
+    );
+  });
+
+  test("session label falls back to tool, folder and start time", () => {
+    const startedAt = new Date(2026, 11, 11, 9, 5).getTime();
+    assert.strictEqual(sessionLabel(session("x", true, { title: "My chat", folder: "repo" })), "My chat");
+    assert.strictEqual(sessionLabel(session("x", true, { folder: "repo", startedAt })), "CLI · repo · 09:05");
+    assert.strictEqual(sessionLabel(session("x", true, { source: "vscode", startedAt })), "VS Code · no folder · 09:05");
   });
 });
