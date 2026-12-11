@@ -274,9 +274,9 @@ suite("Unit: live skills service", () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content);
   };
-  const create = (intervalMs = 200, remote = false): SkillsLiveService => {
+  const create = (intervalMs = 200, remote = false, activeUserRoot?: string): SkillsLiveService => {
     service = new SkillsLiveService(
-      () => ({ copilotHomes: [path.join(root, "copilot")], userDataRoots: [path.join(root, "code")], remote }),
+      () => ({ copilotHomes: [path.join(root, "copilot")], userDataRoots: [path.join(root, "code")], remote, activeUserRoot }),
       { warn: (message) => warnings.push(message) },
       (target) => {
         const watcher = new FakeWatcher(target);
@@ -475,6 +475,54 @@ suite("Unit: live skills service", () => {
     assert.deepStrictEqual(
       updates[0].added.map((e) => e.skill),
       ["kept"]
+    );
+  });
+
+  test("a User folder spelled with another drive-letter case is followed once and goes inactive on delete", async function () {
+    if (process.platform !== "win32") {
+      this.skip();
+    }
+    const user = path.join(root, "code", "User");
+    const flipped = (user[0] === user[0].toUpperCase() ? user[0].toLowerCase() : user[0].toUpperCase()) + user.slice(1);
+    const chat = path.join(user, "globalStorage", "emptyWindowChatSessions", "w.jsonl");
+    await write(
+      chat,
+      line({
+        kind: 0,
+        v: {
+          sessionId: "w",
+          requests: [
+            {
+              requestId: "r",
+              response: [
+                {
+                  kind: "toolInvocationSerialized",
+                  toolId: "skill",
+                  toolCallId: "t",
+                  isComplete: true,
+                  invocationMessage: {
+                    uris: { u: { scheme: "file", path: "/skills/once/SKILL.md", query: "vscodeLinkType=skill" } },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      })
+    );
+    create(200, false, flipped);
+    await service.start();
+    assert.strictEqual(watchers.length, 3);
+    assert.deepStrictEqual(
+      updates[0].sessions.map((s) => [s.id, s.active]),
+      [["w", true]]
+    );
+    await fs.rm(chat);
+    fire("delete", flipped.slice(0, 1) + chat.slice(1));
+    await waitForUpdates(2);
+    assert.deepStrictEqual(
+      updates[1].sessions.map((s) => [s.id, s.active]),
+      [["w", false]]
     );
   });
 

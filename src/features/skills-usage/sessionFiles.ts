@@ -28,6 +28,14 @@ export function defaultSkillsRoots(activeUserRoot?: string): SkillsUsageRoots {
   };
 }
 
+/** Comparison key for paths: Windows paths are case-insensitive (e.g. "c:\\" from fsPath vs "C:\\" from APPDATA). */
+export function pathKey(file: string): string {
+  const normalized = path.normalize(file);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+const uniquePaths = (paths: string[]): string[] => [...new Map(paths.map((p) => [pathKey(p), p])).values()];
+
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const METADATA_BYTES = 64 * 1024;
 export const REMOTE_HOST_ISSUE =
@@ -158,7 +166,7 @@ export async function discoverSessionFiles(
       issue("Session file limit (2,000) reached; coverage is partial.");
     }
   };
-  for (const home of [...new Set(roots.copilotHomes)].slice(0, MAX_ROOTS)) {
+  for (const home of uniquePaths(roots.copilotHomes).slice(0, MAX_ROOTS)) {
     const directory = path.join(home, "session-state");
     watchTargets.push({ base: directory, pattern: CLI_PATTERN });
     for (const session of await list(directory)) {
@@ -171,18 +179,24 @@ export async function discoverSessionFiles(
       }
     }
   }
-  const users = new Set(roots.userDataRoots.slice(0, MAX_ROOTS).map((root) => path.join(root, "User")));
+  const users = new Map<string, string>();
+  const addUser = (user: string): void => {
+    if (!users.has(pathKey(user))) {
+      users.set(pathKey(user), user);
+    }
+  };
+  roots.userDataRoots.slice(0, MAX_ROOTS).forEach((root) => addUser(path.join(root, "User")));
   if (roots.activeUserRoot) {
-    users.add(roots.activeUserRoot);
+    addUser(roots.activeUserRoot);
   }
-  for (const user of [...users]) {
+  for (const user of [...users.values()]) {
     for (const profile of await list(path.join(user, "profiles"))) {
       if (profile.directory) {
-        users.add(path.join(user, "profiles", profile.name));
+        addUser(path.join(user, "profiles", profile.name));
       }
     }
   }
-  for (const user of users) {
+  for (const user of users.values()) {
     const storage = path.join(user, "workspaceStorage");
     const emptyWindows = path.join(user, "globalStorage", "emptyWindowChatSessions");
     watchTargets.push({ base: storage, pattern: WORKSPACE_PATTERN }, { base: emptyWindows, pattern: EMPTY_WINDOW_PATTERN });

@@ -1,5 +1,4 @@
 import { promises as fs } from "fs";
-import * as path from "path";
 import { parse as parseYaml } from "yaml";
 import { ACTIVE_WINDOW_MS, LiveDelta, LiveFeed, LiveSession } from "./liveFeed";
 import { SkillUsage } from "./models";
@@ -14,6 +13,7 @@ import {
   candidateFromPath,
   discoverSessionFiles,
   parseSessionFile,
+  pathKey,
   readBounded,
 } from "./sessionFiles";
 
@@ -40,10 +40,7 @@ export interface SkillsLiveUpdate {
 const OVERSIZED_ISSUE = "A session log is larger than 16 MiB and is not followed.";
 const READ_ISSUE = "Some session files could not be read; they will be retried on their next change.";
 
-const fileKey = (file: string): string => {
-  const normalized = path.normalize(file);
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-};
+const fileKey = pathKey;
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
@@ -115,7 +112,8 @@ export class SkillsLiveService {
     for (const candidate of candidates) {
       this._candidates.set(fileKey(candidate.file), candidate);
     }
-    for (const candidate of candidates) {
+    // Iterate the deduplicated map: the same file may be discovered under two spellings.
+    for (const candidate of [...this._candidates.values()]) {
       if (generation !== this._generation) {
         return;
       }
