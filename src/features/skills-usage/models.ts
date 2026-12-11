@@ -6,7 +6,7 @@ export interface SkillUsage {
   sessionId: string;
   skill: string;
   source: SkillSource;
-  evidence: "skill.invoked" | "skill tool";
+  evidence: "skill.invoked" | "skill tool" | "skill attachment" | "skill read";
   invocation: SkillInvocation;
   trigger?: string;
   timestamp?: number;

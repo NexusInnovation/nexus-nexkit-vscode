@@ -148,17 +148,28 @@ Pour nommer les sous-agents, lire aussi `subagent.started` / `subagent.completed
 - Format : **journal de mutations** d'un objet de session :
   - `{kind:0, v}` = instantané complet (`v.requests[]`) ;
   - `{kind:1, k:[…chemin], v}` = affectation à un chemin ;
-  - `{kind:2, k:["requests"], v:[…]}` = ajout de requêtes.
+  - `{kind:2, k:["requests"], v:[…]}` = ajout de requêtes ;
+  - `{kind:2, k:[…], i, v?}` = le tableau est coupé à l'index `i`, puis `v` (s'il existe) est ajouté.
 - Les appels d'outils sont les parties `response[]` de `kind` `toolInvocationSerialized` ou `toolInvocation`
   (`toolCallId`, `toolId`, `source`, `startedAt`, `completedAt`, `isComplete`, `isConfirmed`, `resultDetails.isError`).
 - `success = !(isConfirmed?.type === 0) && resultDetails?.isError !== true`.
 - Quand la requête se termine (`modelState.value > 0` ou `result`), tout appel resté ouvert est fermé en échec.
+- **Écriture par lots** (mesuré le 2026-12-11) : Copilot Chat n'écrit pas ce journal à chaque changement. Une
+  requête peut n'apparaître sur disque que 30 s ou plus après la fin de sa réponse. Copilot CLI, lui, écrit chaque
+  événement dans `events.jsonl` en moins de 200 ms.
 
-**Limite actuelle pour les skills** : le parseur VS Code ne lit pas les arguments des outils (il classe avec
-`args = undefined`). Un outil nommé `skill` serait reconnu, mais sans nom (`group = "skill"`). Si Copilot Chat
-charge un skill en lisant son fichier, l'appel est classé comme une lecture, pas comme un skill.
-_Piste non implémentée_ : reconnaître une lecture dont le chemin se termine par `/SKILL.md` et prendre le nom du
-dossier parent comme nom de skill. À valider sur des journaux réels avant de s'y fier.
+**Skills dans Nexkit** (`src/features/skills-usage/parsers.ts`, vérifié sur des journaux réels) :
+
+- **Explicite** : un `/skill` tapé ajoute à la requête une variable `variableData.variables[]` de `kind: "promptFile"`
+  dont `value.path` se termine par `/SKILL.md`, et une partie `message.parts[]` de `kind: "prompt"`. Le champ
+  `automaticallyAdded` vaut `true` même pour un `/skill` tapé : il ne distingue rien. Une pièce jointe `SKILL.md`
+  sans partie `prompt` est classée implicite.
+- **Implicite** : une partie de réponse `copilot_readFile` ou `skill` dont une URI de `invocationMessage.uris` a
+  `query === "vscodeLinkType=skill"`. Une lecture sans ce marqueur reste une lecture ordinaire.
+- Nom du skill : dossier parent de `SKILL.md`.
+- **Un chargement = un couple (requête, skill)** : pièce jointe, outil `skill` et lectures du même skill dans une
+  même requête forment une seule entrée (`skill:<session>:<requête>:<nom>`). Un outil `skill` sans lien marqué
+  garde sa propre entrée (`skill-tool:<session>:<appel>`, nom inconnu).
 
 ### 3.3 Adapter à un autre agent
 
