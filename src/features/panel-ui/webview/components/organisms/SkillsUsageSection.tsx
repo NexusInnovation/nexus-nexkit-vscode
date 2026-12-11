@@ -51,11 +51,11 @@ export function SkillsUsageSection() {
         <summary>Coverage and interpretation</summary>
         <ul>
           <li>
-            Only recorded native skill events and skill tools are counted. Ordinary file reads, slash text and generic prompt
-            attachments are not invocations.
+            Counted: native skill events and skill tools (Copilot CLI); in VS Code, SKILL.md prompt attachments, skill tools and
+            reads marked as skill loads. Ordinary file reads and other prompt attachments are not invocations.
           </li>
           <li>
-            VS Code direct skill-picker selections may not emit a skill tool and are not counted. Formats and agent versions vary;
+            In VS Code, every trace of one skill within one request counts as a single load. Formats and agent versions vary;
             absence is not proof of no usage.
           </li>
           <li>
@@ -63,8 +63,8 @@ export function SkillsUsageSection() {
             remains unknown.
           </li>
           <li>
-            Explicit / implicit derives only from recorded triggers. Context-load is implicit. VS Code tool invocation mode is
-            unknown.
+            Explicit / implicit derives only from recorded triggers. Context-load is implicit. In VS Code, a typed /skill is
+            explicit; a skill chosen by the agent is implicit.
           </li>
           <li>
             Native/tool duplicates require matching call IDs or parent event links. Uncorrelated records stay distinct. When no

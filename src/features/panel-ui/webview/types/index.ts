@@ -15,4 +15,8 @@ export interface WebviewPersistentState {
   activeTab?: string;
   /** User-defined order of the panel tabs */
   tabOrder?: string[];
+  /** Skills tab view: live feed (default) or history */
+  skillsView?: "live" | "history";
+  /** Session filter of the live skills feed ("" = all active sessions) */
+  skillsLiveSession?: string;
 }

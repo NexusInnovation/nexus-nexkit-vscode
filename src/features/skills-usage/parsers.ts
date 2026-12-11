@@ -20,9 +20,18 @@ function invocation(trigger: unknown): SkillInvocation {
       : "unknown";
 }
 
+/** Session context for the live view only; never copied into a SkillUsage. */
+export interface ParsedSession {
+  id: string;
+  /** Raw conversation or session title, often derived from the first prompt. */
+  title?: string;
+  startedAt?: number;
+}
+
 export interface ParsedUsage {
   entries: SkillUsage[];
   malformed: number;
+  session: ParsedSession;
 }
 
 type CorrelatableTool = { callId: string; entry: SkillUsage; eventId?: string; completionId?: string };
@@ -181,7 +190,11 @@ export function parseCopilotEvents(input: string, fallbackSessionId: string, met
     }
     entries.push(n.entry);
   }
-  return { entries: [...entries, ...[...tools.values()].map((t) => t.entry)], malformed };
+  return {
+    entries: [...entries, ...[...tools.values()].map((t) => t.entry)],
+    malformed,
+    session: { id: sessionId, title: text(meta.name), startedAt: time(start?.timestamp) },
+  };
 }
 
 const unsafeKeys = new Set(["__proto__", "prototype", "constructor"]);
@@ -233,16 +246,26 @@ export function replayChat(input: string): { state: Obj; malformed: number } {
     }
     if (mutation.kind === 1) {
       target[last] = mutation.v;
-    } else if (mutation.kind === 2 && Array.isArray(mutation.v)) {
+    } else if (
+      mutation.kind === 2 &&
+      (Array.isArray(mutation.v) || mutation.v === undefined) &&
+      (mutation.i === undefined || (Number.isInteger(mutation.i) && mutation.i >= 0)) &&
+      (Array.isArray(mutation.v) || mutation.i !== undefined)
+    ) {
       if (!Object.hasOwn(target, last)) {
         target[last] = [];
       }
       if (Array.isArray(target[last])) {
+        // A start index splices the array from that index before appending.
+        if (mutation.i !== undefined) {
+          target[last].splice(mutation.i);
+        }
+        const items: unknown[] = Array.isArray(mutation.v) ? mutation.v : [];
         const remaining = MAX_RECORDS - target[last].length;
-        if (mutation.v.length > remaining) {
+        if (items.length > remaining) {
           parsed.malformed++;
         }
-        for (const item of mutation.v.slice(0, Math.max(0, remaining))) {
+        for (const item of items.slice(0, Math.max(0, remaining))) {
           target[last].push(item);
         }
       } else {
@@ -270,6 +293,69 @@ function linkedSkill(tool: Obj): string | undefined {
   return undefined;
 }
 
+function attachedSkill(raw: unknown): string | undefined {
+  const variable = object(raw);
+  if (variable.kind !== "promptFile") {
+    return undefined;
+  }
+  let location: unknown = typeof variable.value === "string" ? variable.value : object(variable.value).path;
+  if (typeof location !== "string") {
+    return undefined;
+  }
+  if (typeof variable.value === "string") {
+    try {
+      location = decodeURIComponent(location as string);
+    } catch {
+      return undefined;
+    }
+  }
+  const match = /(?:^|\/)([^/]+)\/SKILL\.md$/i.exec(location as string);
+  return match ? text(match[1]) : undefined;
+}
+
+type Status = SkillUsage["status"];
+interface Trace {
+  evidence: "skill tool" | "skill read";
+  start?: number;
+  end?: number;
+  status: Status;
+}
+interface Load {
+  skill: string;
+  attachedAt?: number;
+  attached: boolean;
+  traces: Trace[];
+}
+
+function toolStatus(tool: Obj): Status {
+  const failed =
+    tool.resultError !== undefined || object(tool.resultDetails).isError === true || object(tool.isConfirmed).type === 0;
+  return failed ? "failed" : tool.isComplete === true ? "succeeded" : "unknown";
+}
+
+/** One load per (request, skill): attachments, skill tools and marked reads of the same skill merge. */
+function mergeLoad(
+  load: Load,
+  base: Omit<SkillUsage, "skill" | "evidence" | "invocation" | "status">,
+  explicit: boolean
+): SkillUsage {
+  const starts = load.traces.map((t) => t.start).filter((v): v is number => v !== undefined);
+  const firstStart = starts.length ? Math.min(...starts) : undefined;
+  const ends = load.traces.map((t) => t.end).filter((v): v is number => v !== undefined);
+  const lastEnd = ends.length ? Math.max(...ends) : undefined;
+  const times = [load.attachedAt, firstStart].filter((v): v is number => v !== undefined);
+  const statuses: Status[] = [...(load.attached ? ["succeeded" as Status] : []), ...load.traces.map((t) => t.status)];
+  return {
+    ...base,
+    skill: load.skill,
+    evidence: load.attached ? "skill attachment" : load.traces[0].evidence,
+    invocation: load.attached && explicit ? "explicit" : "implicit",
+    timestamp: times.length ? Math.min(...times) : undefined,
+    durationMs: duration(firstStart, lastEnd),
+    status: statuses.includes("succeeded") ? "succeeded" : statuses.includes("failed") ? "failed" : "unknown",
+  };
+}
+
 export function parseVSCodeChat(input: string, fallbackSessionId: string, folder?: string, project?: string): ParsedUsage {
   const replayed = replayChat(input);
   const { state } = replayed;
@@ -280,37 +366,78 @@ export function parseVSCodeChat(input: string, fallbackSessionId: string, folder
   if (requests.length > MAX_RECORDS) {
     malformed++;
   }
-  for (const request of requests.slice(0, MAX_RECORDS)) {
-    const response = Array.isArray(request?.response) ? request.response : [];
+  for (const [index, rawRequest] of requests.slice(0, MAX_RECORDS).entries()) {
+    const request = object(rawRequest);
+    const requestId = text(request.requestId) ?? `request-${index}`;
+    const parts = object(request.message).parts;
+    const slashPrompt = Array.isArray(parts) && parts.some((part) => object(part).kind === "prompt");
+    const loads = new Map<string, Load>();
+    const load = (skill: string): Load => {
+      const existing = loads.get(skill) ?? { skill, attached: false, traces: [] };
+      loads.set(skill, existing);
+      return existing;
+    };
+    const variables = object(request.variableData).variables;
+    for (const variable of Array.isArray(variables) ? variables.slice(0, MAX_RECORDS) : []) {
+      const skill = attachedSkill(variable);
+      if (skill) {
+        const attached = load(skill);
+        attached.attached = true;
+        attached.attachedAt = time(request.timestamp);
+      }
+    }
+    const response = Array.isArray(request.response) ? request.response : [];
     if (response.length > MAX_RECORDS) {
       malformed++;
     }
     for (const raw of response.slice(0, MAX_RECORDS)) {
       const tool = object(raw);
-      if (!["toolInvocationSerialized", "toolInvocation"].includes(tool.kind) || tool.toolId !== "skill") {
+      if (!["toolInvocationSerialized", "toolInvocation"].includes(tool.kind)) {
+        continue;
+      }
+      const isSkillTool = tool.toolId === "skill";
+      if (!isSkillTool && tool.toolId !== "copilot_readFile") {
+        continue;
+      }
+      const skill = linkedSkill(tool);
+      const trace: Trace = {
+        evidence: isSkillTool ? "skill tool" : "skill read",
+        start: time(tool.startedAt),
+        end: time(tool.completedAt),
+        status: toolStatus(tool),
+      };
+      if (skill) {
+        load(skill).traces.push(trace);
         continue;
       }
       const callId = text(tool.toolCallId);
-      if (!callId) {
+      if (!isSkillTool || !callId) {
         continue;
       }
-      const failed =
-        tool.resultError !== undefined || object(tool.resultDetails).isError === true || object(tool.isConfirmed).type === 0;
+      // A skill tool without a proven skill link cannot be merged with anything else.
       const id = `skill-tool:${sessionId}:${callId}`;
       entries.set(id, {
         id,
         sessionId,
-        skill: linkedSkill(tool) ?? "Unknown skill",
+        skill: "Unknown skill",
         source: "vscode",
         evidence: "skill tool",
-        invocation: "unknown",
+        invocation: "implicit",
         folder,
         project,
-        timestamp: time(tool.startedAt),
-        durationMs: duration(time(tool.startedAt), time(tool.completedAt)),
-        status: failed ? "failed" : tool.isComplete === true ? "succeeded" : "unknown",
+        timestamp: trace.start,
+        durationMs: duration(trace.start, trace.end),
+        status: trace.status,
       });
     }
+    for (const merged of loads.values()) {
+      const id = `skill:${sessionId}:${requestId}:${merged.skill}`;
+      entries.set(id, mergeLoad(merged, { id, sessionId, source: "vscode", folder, project }, slashPrompt));
+    }
   }
-  return { entries: [...entries.values()], malformed };
+  return {
+    entries: [...entries.values()],
+    malformed,
+    session: { id: sessionId, title: text(state.customTitle), startedAt: time(state.creationDate) },
+  };
 }
