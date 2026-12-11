@@ -2,17 +2,17 @@
 
 ### Features
 
-* **skills-usage:** live skills monitor for Copilot CLI and Copilot Chat sessions ([#347](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/347)) ([98caf7d](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/98caf7d2ad7bf1deae1eae7bc4f572c9b5554e9b))
+- **skills-usage:** live skills monitor for Copilot CLI and Copilot Chat sessions ([#347](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/347)) ([98caf7d](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/98caf7d2ad7bf1deae1eae7bc4f572c9b5554e9b))
 
 ## [4.6.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.5.0...v4.6.0-beta.1) (2026-11-30)
 
 ### Features
 
-* **skills-usage:** add local skills usage history documentation ([8cadce5](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8cadce59deea0e97e7c316095b3f88e44ca64752))
+- **skills-usage:** add local skills usage history documentation ([8cadce5](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/8cadce59deea0e97e7c316095b3f88e44ca64752))
 
 ### Bug Fixes
 
-* **skills-usage:** correlate native skill events by tool call and event indexes ([680b26b](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/680b26b01bb5822931aabac61b7d7239953f71fe))
+- **skills-usage:** correlate native skill events by tool call and event indexes ([680b26b](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/680b26b01bb5822931aabac61b7d7239953f71fe))
 
 ## [4.5.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.5.0-beta.1...v4.5.0-beta.2) (2026-11-30)
 
