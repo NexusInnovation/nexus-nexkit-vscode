@@ -1,3 +1,9 @@
+## [4.7.0-beta.1](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.6.0...v4.7.0-beta.1) (2026-12-11)
+
+### Features
+
+* **skills-usage:** live skills monitor for Copilot CLI and Copilot Chat sessions ([#347](https://github.com/NexusInnovation/nexus-nexkit-vscode/issues/347)) ([98caf7d](https://github.com/NexusInnovation/nexus-nexkit-vscode/commit/98caf7d2ad7bf1deae1eae7bc4f572c9b5554e9b))
+
 ## [4.6.0-beta.2](https://github.com/NexusInnovation/nexus-nexkit-vscode/compare/v4.6.0-beta.1...v4.6.0-beta.2) (2026-12-11)
 
 ### Features
