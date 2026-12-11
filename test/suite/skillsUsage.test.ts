@@ -5,6 +5,7 @@ import { pathToFileURL } from "url";
 import { parseCopilotEvents, parseVSCodeChat, replayChat } from "../../src/features/skills-usage/parsers";
 import { querySkillUsage } from "../../src/features/skills-usage/query";
 import { SkillsUsageService } from "../../src/features/skills-usage/skillsUsageService";
+import { candidateFromPath, discoverSessionFiles } from "../../src/features/skills-usage/sessionFiles";
 import { SkillUsage } from "../../src/features/skills-usage/models";
 import { initialAppState } from "../../src/features/panel-ui/webview/types/appState";
 import { applySkillsUsageMessage } from "../../src/features/panel-ui/webview/utils/skillsUsageState";
@@ -645,5 +646,65 @@ suite("Unit: VS Code skill loads per request", () => {
     assert.strictEqual(result.malformed, 0);
     assert.deepStrictEqual(result.state.pendingRequests, []);
     assert.deepStrictEqual(result.state.requests, [{ a: 1 }, { a: 3 }]);
+  });
+});
+
+suite("Unit: session file discovery for watchers", () => {
+  let root: string;
+  setup(async () => {
+    root = await fs.mkdtemp(path.resolve(__dirname, "..", "..", "..", ".skills-usage-test-"));
+  });
+  teardown(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const write = async (file: string, content: string): Promise<void> => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, content);
+  };
+
+  test("discoverSessionFiles returns watch targets for copilot homes, profiles and empty windows", async () => {
+    const data = path.join(root, "code");
+    await fs.mkdir(path.join(data, "User", "profiles", "profile-a"), { recursive: true });
+    const { watchTargets } = await discoverSessionFiles(
+      { copilotHomes: [path.join(root, "copilot")], userDataRoots: [data], activeUserRoot: path.join(data, "User") },
+      () => undefined
+    );
+    const profile = path.join(data, "User", "profiles", "profile-a");
+    assert.deepStrictEqual(
+      [...watchTargets].sort((a, b) => a.base.localeCompare(b.base)),
+      [
+        { base: path.join(root, "copilot", "session-state"), pattern: "*/events.jsonl" },
+        { base: path.join(data, "User", "globalStorage", "emptyWindowChatSessions"), pattern: "*.{jsonl,json}" },
+        { base: path.join(profile, "globalStorage", "emptyWindowChatSessions"), pattern: "*.{jsonl,json}" },
+        { base: path.join(profile, "workspaceStorage"), pattern: "*/chatSessions/*.{jsonl,json}" },
+        { base: path.join(data, "User", "workspaceStorage"), pattern: "*/chatSessions/*.{jsonl,json}" },
+      ].sort((a, b) => a.base.localeCompare(b.base))
+    );
+  });
+
+  test("candidateFromPath recognises CLI, workspace and empty-window files", async () => {
+    const data = path.join(root, "code");
+    const workspace = path.join(data, "User", "workspaceStorage", "hash");
+    await write(path.join(workspace, "workspace.json"), JSON.stringify({ folder: pathToFileURL(root).href }));
+    const roots = { copilotHomes: [path.join(root, "copilot")], userDataRoots: [data] };
+    const { watchTargets } = await discoverSessionFiles(roots, () => undefined);
+    const cliFile = path.join(root, "copilot", "session-state", "s", "events.jsonl");
+    assert.deepStrictEqual(await candidateFromPath(cliFile, watchTargets), {
+      file: cliFile,
+      kind: "copilot",
+      metadata: path.join(root, "copilot", "session-state", "s", "workspace.yaml"),
+    });
+    const chatFile = path.join(workspace, "chatSessions", "c.jsonl");
+    const chat = await candidateFromPath(chatFile, watchTargets);
+    assert.strictEqual(chat?.kind, "vscode");
+    assert.strictEqual(chat?.folder, root);
+    const empty = path.join(data, "User", "globalStorage", "emptyWindowChatSessions", "e.json");
+    assert.deepStrictEqual(await candidateFromPath(empty, watchTargets), { file: empty, kind: "vscode" });
+    assert.strictEqual(
+      await candidateFromPath(path.join(root, "copilot", "session-state", "s", "workspace.yaml"), watchTargets),
+      undefined
+    );
+    assert.strictEqual(await candidateFromPath(path.join(root, "elsewhere", "events.jsonl"), watchTargets), undefined);
+    assert.strictEqual(await candidateFromPath(path.join(workspace, "other", "c.jsonl"), watchTargets), undefined);
   });
 });
