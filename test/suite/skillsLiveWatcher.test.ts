@@ -40,22 +40,39 @@ suite("Integration: file watcher outside the workspace", () => {
 
   test("reports creation and append of a jsonl file under an absolute RelativePattern base", async function () {
     this.timeout(20000);
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(base), "*/events.jsonl"));
     const file = path.join(base, "s", "events.jsonl");
+    const probe = path.join(base, "probe", "events.jsonl");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.mkdir(path.dirname(probe), { recursive: true });
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(base), "*/events.jsonl"));
     try {
-      // Give the watcher time to attach before writing.
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      const created = waitFor(watcher.onDidCreate, file);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, '{"type":"session.start"}\n');
+      const ready = waitFor(watcher.onDidCreate, probe);
       try {
+        while (true) {
+          await fs.writeFile(probe, "");
+          const received = await Promise.race([
+            ready.promise.then(() => true),
+            new Promise<false>((resolve) => setTimeout(() => resolve(false), 200)),
+          ]);
+          if (received) {
+            break;
+          }
+          await fs.rm(probe);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+      } finally {
+        ready.dispose();
+      }
+      const created = waitFor(watcher.onDidCreate, file);
+      try {
+        await fs.writeFile(file, '{"type":"session.start"}\n');
         await created.promise;
       } finally {
         created.dispose();
       }
       const changed = waitFor(watcher.onDidChange, file);
-      await fs.appendFile(file, '{"type":"skill.invoked"}\n');
       try {
+        await fs.appendFile(file, '{"type":"skill.invoked"}\n');
         await changed.promise;
       } finally {
         changed.dispose();
